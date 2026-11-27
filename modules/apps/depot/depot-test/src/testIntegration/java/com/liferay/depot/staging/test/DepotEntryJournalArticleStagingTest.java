@@ -376,6 +376,92 @@ public class DepotEntryJournalArticleStagingTest {
 	}
 
 	@Test
+	@TestInfo({"LPD-XXX", "LPS-154443"})
+	public void testRemoteStagedGroupJournalArticleWithDepotEntryFileEntryUpdatingFriendlyURL()
+		throws Exception {
+
+		DepotTestUtil.withRemoteStagingEnabled(
+			_liveDepotEntry, _liveGroup,
+			(stagingDepotEntry, stagingGroup) -> {
+				Group liveDepotEntryGroup = _liveDepotEntry.getGroup();
+
+				Group stagingDepotEntryGroup = stagingDepotEntry.getGroup();
+
+				FileEntry fileEntry = _addFileEntry(
+					stagingDepotEntryGroup.getGroupId());
+
+				DepotStagingTestUtil.publishLayouts(
+					stagingDepotEntryGroup, liveDepotEntryGroup);
+
+				FriendlyURLEntry friendlyURLEntry =
+					_friendlyURLEntryLocalService.getMainFriendlyURLEntry(
+						_portal.getClassNameId(FileEntry.class),
+						fileEntry.getFileEntryId());
+
+				JournalArticle journalArticle = JournalTestUtil.addArticle(
+					stagingGroup.getGroupId(),
+					JournalFolderConstants.DEFAULT_PARENT_FOLDER_ID,
+					RandomTestUtil.randomString(),
+					StringBundler.concat(
+						"<img src=\"",
+						_getFileEntryURL(
+							stagingDepotEntryGroup,
+							friendlyURLEntry.getUrlTitle()),
+						"\" />"));
+
+				DepotStagingTestUtil.publishLayouts(stagingGroup, _liveGroup);
+
+				String urlTitle = StringUtil.toLowerCase(
+					RandomTestUtil.randomString());
+
+				_dlAppLocalService.updateFileEntry(
+					TestPropsValues.getUserId(), fileEntry.getFileEntryId(),
+					fileEntry.getFileName(), fileEntry.getMimeType(),
+					fileEntry.getTitle(), urlTitle, fileEntry.getDescription(),
+					StringPool.BLANK, DLVersionNumberIncrease.MINOR,
+					(byte[])null, null, null, null,
+					ServiceContextTestUtil.getServiceContext(
+						stagingDepotEntryGroup.getGroupId()));
+
+				DepotStagingTestUtil.publishLayouts(
+					stagingDepotEntryGroup, liveDepotEntryGroup);
+				DepotStagingTestUtil.publishLayouts(stagingGroup, _liveGroup);
+
+				FileEntry liveFileEntry =
+					_dlAppLocalService.getFileEntryByUuidAndGroupId(
+						fileEntry.getUuid(), liveDepotEntryGroup.getGroupId());
+
+				for (String liveURLTitle :
+						new String[] {
+							friendlyURLEntry.getUrlTitle(), urlTitle
+						}) {
+
+					FriendlyURLEntry liveFriendlyURLEntry =
+						_friendlyURLEntryLocalService.fetchFriendlyURLEntry(
+							liveDepotEntryGroup.getGroupId(),
+							_portal.getClassNameId(FileEntry.class),
+							liveURLTitle);
+
+					Assert.assertEquals(
+						liveFileEntry.getFileEntryId(),
+						liveFriendlyURLEntry.getClassPK());
+				}
+
+				JournalArticle liveJournalArticle =
+					_journalArticleLocalService.fetchLatestArticle(
+						_liveGroup.getGroupId(), journalArticle.getArticleId(),
+						WorkflowConstants.STATUS_APPROVED);
+
+				String liveContent = liveJournalArticle.getContent();
+
+				Assert.assertTrue(
+					liveContent,
+					liveContent.contains(
+						_getFileEntryURL(liveDepotEntryGroup, urlTitle)));
+			});
+	}
+
+	@Test
 	@TestInfo("LPD-XXX")
 	public void testRemoteStagedGroupJournalArticleWithDepotEntryImageField()
 		throws Exception {
