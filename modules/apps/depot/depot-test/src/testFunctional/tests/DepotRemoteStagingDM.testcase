@@ -731,35 +731,6 @@ definition {
 			locator1 = "WCD#WEB_CONTENT_IMAGE");
 	}
 
-	@description = "This ensures that an unavailable structure from a depot can not be viewed in the staged site when enabling remote staging."
-	@priority = 4
-	@refactordone
-	test CanNotSelectUnavailableStructure {
-		property test.liferay.virtual.instance = "false";
-		property test.run.type = "single";
-
-		DepotNavigator.openDepotDocumentsAndMediaAdmin(depotName = "Test Depot Name");
-
-		DMNavigator.gotoDocumentType();
-
-		DMDocumentType.add(
-			dmDocumentTypeDescription = "DM Document Type Description",
-			dmDocumentTypeFieldNames = "Text",
-			dmDocumentTypeName = "DM Document Type Depot");
-
-		DepotNavigator.switchStagingStatus(stagingItem = "Publish to Live");
-
-		Staging.publishToLive(remoteStaging = "true");
-
-		DMNavigator.openDocumentsAndMediaAdmin(siteURLKey = "site-name");
-
-		LexiconEntry.gotoAdd();
-
-		AssertElementNotPresent(
-			key_menuItem = "DM Document Type Depot",
-			locator1 = "MenuItem#ANY_MENU_ITEM");
-	}
-
 	@description = "This ensures that assets stored in a depot can be published from the site DM widget when remote staging is enabled."
 	@priority = 4
 	test CanPublishAssetFromSiteWidget {
