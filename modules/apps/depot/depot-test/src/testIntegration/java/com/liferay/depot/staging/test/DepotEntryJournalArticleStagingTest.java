@@ -6,6 +6,13 @@
 package com.liferay.depot.staging.test;
 
 import com.liferay.arquillian.extension.junit.bridge.junit.Arquillian;
+import com.liferay.asset.kernel.model.AssetCategory;
+import com.liferay.asset.kernel.model.AssetVocabulary;
+import com.liferay.asset.kernel.service.AssetCategoryLocalService;
+import com.liferay.asset.kernel.service.AssetEntryLocalService;
+import com.liferay.asset.kernel.service.AssetVocabularyLocalService;
+import com.liferay.asset.publisher.constants.AssetPublisherPortletKeys;
+import com.liferay.asset.publisher.util.AssetPublisherHelper;
 import com.liferay.depot.constants.DepotConstants;
 import com.liferay.depot.model.DepotEntry;
 import com.liferay.depot.service.DepotEntryGroupRelLocalService;
@@ -26,17 +33,23 @@ import com.liferay.friendly.url.model.FriendlyURLEntry;
 import com.liferay.friendly.url.service.FriendlyURLEntryLocalService;
 import com.liferay.journal.constants.JournalFolderConstants;
 import com.liferay.journal.model.JournalArticle;
+import com.liferay.journal.model.JournalFolder;
 import com.liferay.journal.service.JournalArticleLocalService;
+import com.liferay.journal.service.JournalFolderLocalService;
 import com.liferay.journal.test.util.JournalTestUtil;
+import com.liferay.layout.test.util.LayoutTestUtil;
 import com.liferay.petra.function.UnsafeRunnable;
 import com.liferay.petra.lang.SafeCloseable;
 import com.liferay.petra.string.StringBundler;
 import com.liferay.petra.string.StringPool;
 import com.liferay.portal.kernel.model.Group;
+import com.liferay.portal.kernel.model.GroupConstants;
 import com.liferay.portal.kernel.model.Layout;
+import com.liferay.portal.kernel.portlet.PortletPreferencesFactory;
 import com.liferay.portal.kernel.repository.model.FileEntry;
 import com.liferay.portal.kernel.service.GroupLocalService;
 import com.liferay.portal.kernel.service.LayoutLocalService;
+import com.liferay.portal.kernel.service.PortletPreferencesLocalService;
 import com.liferay.portal.kernel.service.ServiceContext;
 import com.liferay.portal.kernel.test.TestInfo;
 import com.liferay.portal.kernel.test.rule.AggregateTestRule;
@@ -58,8 +71,11 @@ import com.liferay.portal.test.rule.Inject;
 import com.liferay.portal.test.rule.LiferayIntegrationTestRule;
 import com.liferay.portal.test.rule.PermissionCheckerMethodTestRule;
 
+import jakarta.portlet.PortletPreferences;
+
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import org.junit.Assert;
@@ -96,6 +112,153 @@ public class DepotEntryJournalArticleStagingTest {
 			() -> _testStagedDepotEntryJournalArticleUpdatingFriendlyURL(
 				_liveDepotEntry.getGroup(),
 				_remoteStagingDepotEntry.getGroup()));
+	}
+
+	@Test
+	@TestInfo("LPD-117982")
+	public void testRemoteStagedGroupAssetPublisherWithDepotEntryJournalArticles()
+		throws Exception {
+
+		_withRemoteStagingEnabled(
+			() -> {
+				Group liveDepotEntryGroup = _liveDepotEntry.getGroup();
+
+				Group remoteStagingDepotEntryGroup =
+					_remoteStagingDepotEntry.getGroup();
+
+				JournalFolder journalFolder = JournalTestUtil.addFolder(
+					remoteStagingDepotEntryGroup.getGroupId(),
+					RandomTestUtil.randomString());
+
+				JournalTestUtil.addArticle(
+					remoteStagingDepotEntryGroup.getGroupId(),
+					journalFolder.getFolderId());
+
+				ServiceContext serviceContext =
+					ServiceContextTestUtil.getServiceContext(
+						remoteStagingDepotEntryGroup.getGroupId());
+
+				AssetVocabulary assetVocabulary =
+					_assetVocabularyLocalService.addVocabulary(
+						TestPropsValues.getUserId(),
+						remoteStagingDepotEntryGroup.getGroupId(),
+						RandomTestUtil.randomString(), serviceContext);
+
+				AssetCategory assetCategory =
+					_assetCategoryLocalService.addCategory(
+						TestPropsValues.getUserId(),
+						remoteStagingDepotEntryGroup.getGroupId(),
+						RandomTestUtil.randomString(),
+						assetVocabulary.getVocabularyId(), serviceContext);
+
+				serviceContext.setAssetCategoryIds(
+					new long[] {assetCategory.getCategoryId()});
+
+				JournalArticle journalArticle = JournalTestUtil.addArticle(
+					remoteStagingDepotEntryGroup.getGroupId(),
+					JournalFolderConstants.DEFAULT_PARENT_FOLDER_ID,
+					serviceContext);
+
+				_publishLayouts(
+					remoteStagingDepotEntryGroup, liveDepotEntryGroup);
+
+				String[] assetEntryXmls = {
+					_getAssetEntryXml(
+						JournalFolder.class.getName(), journalFolder.getUuid()),
+					_getAssetEntryXml(
+						JournalArticle.class.getName(),
+						journalArticle.getArticleResourceUuid())
+				};
+
+				Layout layout = LayoutTestUtil.addTypePortletLayout(
+					_remoteStagingGroup);
+
+				String portletId = LayoutTestUtil.addPortletToLayout(
+					layout, AssetPublisherPortletKeys.ASSET_PUBLISHER,
+					HashMapBuilder.put(
+						"assetEntryXml", assetEntryXmls
+					).put(
+						"scopeIds",
+						new String[] {
+							AssetPublisherHelper.SCOPE_ID_GROUP_PREFIX +
+								GroupConstants.DEFAULT,
+							AssetPublisherHelper.SCOPE_ID_GROUP_PREFIX +
+								remoteStagingDepotEntryGroup.getGroupId()
+						}
+					).put(
+						"selectionStyle", new String[] {"manual"}
+					).build());
+
+				_publishLayouts(_remoteStagingGroup, _liveGroup);
+
+				JournalFolder liveJournalFolder =
+					_journalFolderLocalService.
+						fetchJournalFolderByUuidAndGroupId(
+							journalFolder.getUuid(),
+							liveDepotEntryGroup.getGroupId());
+
+				Assert.assertEquals(
+					1,
+					_journalArticleLocalService.getArticlesCount(
+						liveDepotEntryGroup.getGroupId(),
+						liveJournalFolder.getFolderId()));
+
+				JournalArticle liveJournalArticle =
+					_journalArticleLocalService.fetchLatestArticle(
+						liveDepotEntryGroup.getGroupId(),
+						journalArticle.getArticleId(),
+						WorkflowConstants.STATUS_APPROVED);
+
+				List<AssetCategory> liveAssetCategories =
+					_assetCategoryLocalService.getCategories(
+						JournalArticle.class.getName(),
+						liveJournalArticle.getResourcePrimKey());
+
+				Assert.assertEquals(
+					liveAssetCategories.toString(), 1,
+					liveAssetCategories.size());
+
+				AssetCategory liveAssetCategory = liveAssetCategories.get(0);
+
+				Assert.assertEquals(
+					liveDepotEntryGroup.getGroupId(),
+					liveAssetCategory.getGroupId());
+				Assert.assertEquals(
+					assetCategory.getName(), liveAssetCategory.getName());
+
+				Layout liveLayout =
+					_layoutLocalService.getLayoutByUuidAndGroupId(
+						layout.getUuid(), _liveGroup.getGroupId(), false);
+
+				PortletPreferences livePortletPreferences =
+					_portletPreferencesLocalService.fetchPreferences(
+						_portletPreferencesFactory.getPortletPreferencesIds(
+							liveLayout.getCompanyId(), liveLayout.getGroupId(),
+							0, liveLayout.getPlid(), portletId));
+
+				Assert.assertArrayEquals(
+					assetEntryXmls,
+					livePortletPreferences.getValues("assetEntryXml", null));
+				Assert.assertArrayEquals(
+					new String[] {
+						AssetPublisherHelper.SCOPE_ID_GROUP_PREFIX +
+							GroupConstants.DEFAULT,
+						AssetPublisherHelper.SCOPE_ID_GROUP_PREFIX +
+							liveDepotEntryGroup.getGroupId()
+					},
+					livePortletPreferences.getValues("scopeIds", null));
+
+				for (String classUuid :
+						new String[] {
+							journalFolder.getUuid(),
+							journalArticle.getArticleResourceUuid()
+						}) {
+
+					Assert.assertNotNull(
+						_assetEntryLocalService.fetchEntry(
+							liveDepotEntryGroup.getGroupId(), classUuid));
+				}
+			});
 	}
 
 	@Test
@@ -290,6 +453,13 @@ public class DepotEntryJournalArticleStagingTest {
 			liveGroup.getGroupId(), typeSettingsUnicodeProperties.toString());
 	}
 
+	private String _getAssetEntryXml(String className, String classUuid) {
+		return StringBundler.concat(
+			"<?xml version=\"1.0\"?><asset-entry><asset-entry-type>", className,
+			"</asset-entry-type><asset-entry-uuid>", classUuid,
+			"</asset-entry-uuid></asset-entry>");
+	}
+
 	private String _getFileEntryURL(Group group, String urlTitle) {
 		return StringBundler.concat(
 			_portal.getPathContext(), "/documents/d", group.getFriendlyURL(),
@@ -482,6 +652,15 @@ public class DepotEntryJournalArticleStagingTest {
 	}
 
 	@Inject
+	private AssetCategoryLocalService _assetCategoryLocalService;
+
+	@Inject
+	private AssetEntryLocalService _assetEntryLocalService;
+
+	@Inject
+	private AssetVocabularyLocalService _assetVocabularyLocalService;
+
+	@Inject
 	private DepotEntryGroupRelLocalService _depotEntryGroupRelLocalService;
 
 	@Inject
@@ -500,6 +679,9 @@ public class DepotEntryJournalArticleStagingTest {
 	private JournalArticleLocalService _journalArticleLocalService;
 
 	@Inject
+	private JournalFolderLocalService _journalFolderLocalService;
+
+	@Inject
 	private LayoutLocalService _layoutLocalService;
 
 	@DeleteAfterTestRun
@@ -510,6 +692,12 @@ public class DepotEntryJournalArticleStagingTest {
 
 	@Inject
 	private Portal _portal;
+
+	@Inject
+	private PortletPreferencesFactory _portletPreferencesFactory;
+
+	@Inject
+	private PortletPreferencesLocalService _portletPreferencesLocalService;
 
 	@DeleteAfterTestRun
 	private DepotEntry _remoteStagingDepotEntry;
