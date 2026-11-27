@@ -7,6 +7,8 @@ package com.liferay.depot.staging.test;
 
 import com.liferay.arquillian.extension.junit.bridge.junit.Arquillian;
 import com.liferay.asset.kernel.service.AssetEntryLocalService;
+import com.liferay.asset.list.model.AssetListEntry;
+import com.liferay.asset.list.service.AssetListEntryLocalService;
 import com.liferay.asset.publisher.constants.AssetPublisherPortletKeys;
 import com.liferay.asset.publisher.util.AssetPublisherHelper;
 import com.liferay.depot.constants.DepotConstants;
@@ -29,6 +31,8 @@ import com.liferay.dynamic.data.mapping.kernel.DDMFormValues;
 import com.liferay.dynamic.data.mapping.kernel.LocalizedValue;
 import com.liferay.dynamic.data.mapping.model.DDMStructure;
 import com.liferay.dynamic.data.mapping.util.DDMBeanTranslator;
+import com.liferay.friendly.url.model.FriendlyURLEntry;
+import com.liferay.friendly.url.service.FriendlyURLEntryLocalService;
 import com.liferay.layout.test.util.LayoutTestUtil;
 import com.liferay.petra.string.StringBundler;
 import com.liferay.petra.string.StringPool;
@@ -52,6 +56,7 @@ import com.liferay.portal.kernel.test.util.TestPropsValues;
 import com.liferay.portal.kernel.util.ContentTypes;
 import com.liferay.portal.kernel.util.HashMapBuilder;
 import com.liferay.portal.kernel.util.LocaleUtil;
+import com.liferay.portal.kernel.util.Portal;
 import com.liferay.portal.kernel.util.StringUtil;
 import com.liferay.portal.test.rule.Inject;
 import com.liferay.portal.test.rule.LiferayIntegrationTestRule;
@@ -86,6 +91,85 @@ public class DepotEntryFileEntryStagingTest {
 	public void setUp() throws Exception {
 		_liveDepotEntry = _addDepotEntry();
 		_liveGroup = GroupTestUtil.addGroup();
+	}
+
+	@Test
+	@TestInfo("LPD-XXX")
+	public void testRemoteStagedGroupAssetPublisherWithDepotEntryAssetListEntry()
+		throws Exception {
+
+		DepotTestUtil.withRemoteStagingEnabled(
+			_liveDepotEntry, _liveGroup,
+			(stagingDepotEntry, stagingGroup) -> {
+				Group liveDepotEntryGroup = _liveDepotEntry.getGroup();
+
+				Group stagingDepotEntryGroup = stagingDepotEntry.getGroup();
+
+				FileEntry fileEntry = _addFileEntry(
+					stagingDepotEntryGroup.getGroupId(),
+					DLFolderConstants.DEFAULT_PARENT_FOLDER_ID);
+
+				AssetListEntry assetListEntry =
+					_assetListEntryLocalService.addDynamicAssetListEntry(
+						null, TestPropsValues.getUserId(),
+						stagingDepotEntryGroup.getGroupId(),
+						RandomTestUtil.randomString(),
+						"anyAssetType=" +
+							_portal.getClassNameId(DLFileEntry.class),
+						ServiceContextTestUtil.getServiceContext(
+							stagingDepotEntryGroup.getGroupId()));
+
+				DepotStagingTestUtil.publishLayouts(
+					stagingDepotEntryGroup, liveDepotEntryGroup);
+
+				Layout layout = LayoutTestUtil.addTypePortletLayout(
+					stagingGroup);
+
+				String portletId = LayoutTestUtil.addPortletToLayout(
+					layout, AssetPublisherPortletKeys.ASSET_PUBLISHER,
+					HashMapBuilder.put(
+						"assetListEntryExternalReferenceCode",
+						new String[] {assetListEntry.getExternalReferenceCode()}
+					).put(
+						"assetListEntryGroupExternalReferenceCode",
+						new String[] {
+							stagingDepotEntryGroup.getExternalReferenceCode()
+						}
+					).put(
+						"selectionStyle", new String[] {"asset-list"}
+					).build());
+
+				DepotStagingTestUtil.publishLayouts(stagingGroup, _liveGroup);
+
+				PortletPreferences livePortletPreferences =
+					_getLivePortletPreferences(layout, portletId);
+
+				Assert.assertEquals(
+					assetListEntry.getExternalReferenceCode(),
+					livePortletPreferences.getValue(
+						"assetListEntryExternalReferenceCode", null));
+				Assert.assertEquals(
+					liveDepotEntryGroup.getExternalReferenceCode(),
+					livePortletPreferences.getValue(
+						"assetListEntryGroupExternalReferenceCode", null));
+
+				Assert.assertNotNull(
+					_assetListEntryLocalService.
+						fetchAssetListEntryByExternalReferenceCode(
+							assetListEntry.getExternalReferenceCode(),
+							liveDepotEntryGroup.getGroupId()));
+
+				String urlTitle = StringUtil.toLowerCase(
+					RandomTestUtil.randomString());
+
+				_updateFileEntry(fileEntry, fileEntry.getTitle(), urlTitle);
+
+				DepotStagingTestUtil.publishLayouts(
+					stagingDepotEntryGroup, liveDepotEntryGroup);
+				DepotStagingTestUtil.publishLayouts(stagingGroup, _liveGroup);
+
+				_assertLiveURLTitle(fileEntry, liveDepotEntryGroup, urlTitle);
+			});
 	}
 
 	@Test
@@ -265,6 +349,22 @@ public class DepotEntryFileEntryStagingTest {
 			ServiceContextTestUtil.getServiceContext(groupId));
 	}
 
+	private void _assertLiveURLTitle(
+			FileEntry fileEntry, Group liveDepotEntryGroup, String urlTitle)
+		throws Exception {
+
+		FileEntry liveFileEntry =
+			_dlAppLocalService.getFileEntryByUuidAndGroupId(
+				fileEntry.getUuid(), liveDepotEntryGroup.getGroupId());
+
+		FriendlyURLEntry friendlyURLEntry =
+			_friendlyURLEntryLocalService.getMainFriendlyURLEntry(
+				_portal.getClassNameId(FileEntry.class),
+				liveFileEntry.getFileEntryId());
+
+		Assert.assertEquals(urlTitle, friendlyURLEntry.getUrlTitle());
+	}
+
 	private DDMFormFieldValue _createDDMFormFieldValue(
 		String name, String value) {
 
@@ -357,6 +457,9 @@ public class DepotEntryFileEntryStagingTest {
 	private AssetEntryLocalService _assetEntryLocalService;
 
 	@Inject
+	private AssetListEntryLocalService _assetListEntryLocalService;
+
+	@Inject
 	private DDMBeanTranslator _ddmBeanTranslator;
 
 	@Inject
@@ -372,6 +475,9 @@ public class DepotEntryFileEntryStagingTest {
 	private DLVideoExternalShortcutResolver _dlVideoExternalShortcutResolver;
 
 	@Inject
+	private FriendlyURLEntryLocalService _friendlyURLEntryLocalService;
+
+	@Inject
 	private GroupLocalService _groupLocalService;
 
 	@Inject
@@ -382,6 +488,9 @@ public class DepotEntryFileEntryStagingTest {
 
 	@DeleteAfterTestRun
 	private Group _liveGroup;
+
+	@Inject
+	private Portal _portal;
 
 	@Inject
 	private PortletPreferencesFactory _portletPreferencesFactory;
