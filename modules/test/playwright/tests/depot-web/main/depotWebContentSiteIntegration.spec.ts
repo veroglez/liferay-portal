@@ -39,6 +39,8 @@ const test = mergeTests(
 	webContentDisplayPageTest
 );
 
+const YOUTUBE_EMBED_URL = 'https://www.youtube.com/embed/HOdbzGCI5ME';
+
 async function selectDepotWebContentInContentDisplay(
 	page: Page,
 	depotName: string,
@@ -111,7 +113,7 @@ async function selectDepotWebContentInWebContentDisplay({
 
 test(
 	'Web Content Display shows web content from connected asset libraries',
-	{tag: '@LPD-112512'},
+	{tag: ['@LPD-112512', '@LPD-117982']},
 	async ({apiHelpers, page, site, webContentDisplayPage, widgetPagePage}) => {
 		const ddmStructureId = await getBasicWebContentStructureId(apiHelpers);
 
@@ -121,16 +123,22 @@ test(
 			const depot = await addConnectedDepot(apiHelpers, site);
 
 			const content = getRandomString();
+			const video = i === 1;
 
 			const webContent =
 				await apiHelpers.jsonWebServicesJournal.addWebContent({
-					content,
 					ddmStructureId,
 					groupId: depot.siteId,
+					rawContent: `<p>${content}</p>${video ? `<div class="embed-responsive embed-responsive-16by9" data-embed-url="${YOUTUBE_EMBED_URL}"><iframe allowfullscreen frameborder="0" src="${YOUTUBE_EMBED_URL}?rel=0"></iframe></div>` : ''}`,
 					titleMap: {en_US: getRandomString()},
 				});
 
-			webContents.push({content, depotName: depot.name, webContent});
+			webContents.push({
+				content,
+				depotName: depot.name,
+				video,
+				webContent,
+			});
 		}
 
 		const layout = await apiHelpers.jsonWebServicesLayout.addLayout({
@@ -148,7 +156,7 @@ test(
 
 		for (const [
 			i,
-			{content, depotName, webContent},
+			{content, depotName, video, webContent},
 		] of webContents.entries()) {
 			await test.step(`Select ${webContent.title}`, async () => {
 				await widgetPagePage.goto(layout, site.friendlyUrlPath);
@@ -168,6 +176,9 @@ test(
 				await expect(
 					page.getByText(content, {exact: true})
 				).toBeVisible();
+				await expect(
+					page.locator(`iframe[src^="${YOUTUBE_EMBED_URL}"]`)
+				).toHaveCount(video ? 1 : 0);
 			});
 		}
 	}
