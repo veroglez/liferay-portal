@@ -74,51 +74,76 @@ public class DepotEntryFileShortcutStagingTest {
 			liveDepotEntry,
 			stagingDepotEntry -> DepotTestUtil.withLocalStagingEnabled(
 				liveGroup,
-				stagingGroup -> {
-					FileEntry stagingFileEntry =
-						_dlAppLocalService.addFileEntry(
-							null, TestPropsValues.getUserId(),
-							stagingDepotEntry.getGroupId(),
-							DLFolderConstants.DEFAULT_PARENT_FOLDER_ID,
-							RandomTestUtil.randomString(),
-							ContentTypes.APPLICATION_OCTET_STREAM,
-							RandomTestUtil.randomBytes(), null, null, null,
-							ServiceContextTestUtil.getServiceContext(
-								stagingDepotEntry.getGroupId()));
-
-					DepotStagingTestUtil.publishLayouts(
-						stagingDepotEntry.getGroup(),
-						liveDepotEntry.getGroup());
-
-					FileShortcut stagingFileShortcut =
-						_dlAppLocalService.addFileShortcut(
-							null, TestPropsValues.getUserId(),
-							stagingGroup.getGroupId(),
-							DLFolderConstants.DEFAULT_PARENT_FOLDER_ID,
-							stagingFileEntry.getFileEntryId(),
-							ServiceContextTestUtil.getServiceContext(
-								stagingGroup.getGroupId()));
-
-					DepotStagingTestUtil.publishLayouts(
-						stagingGroup, liveGroup);
-
-					DLFileShortcut liveDLFileShortcut =
-						_dlFileShortcutLocalService.
-							getDLFileShortcutByUuidAndGroupId(
-								stagingFileShortcut.getUuid(),
-								liveGroup.getGroupId());
-					FileEntry liveFileEntry =
-						_dlAppLocalService.getFileEntryByUuidAndGroupId(
-							stagingFileEntry.getUuid(),
-							liveDepotEntry.getGroupId());
-
-					Assert.assertEquals(
-						liveFileEntry.getFileEntryId(),
-						liveDLFileShortcut.getToFileEntryId());
-				}));
+				stagingGroup ->
+					_testDepotEntryFileShortcutAfterPublishingConnectedSite(
+						liveDepotEntry, liveGroup, stagingDepotEntry,
+						stagingGroup)));
 
 		_depotEntryLocalService.deleteDepotEntry(liveDepotEntry);
 		_groupLocalService.deleteGroup(liveGroup);
+	}
+
+	@Test
+	@TestInfo("LPD-XXX")
+	public void testDepotEntryFileShortcutAfterPublishingRemoteStagedConnectedSite()
+		throws Exception {
+
+		DepotEntry liveDepotEntry = _depotEntryLocalService.addDepotEntry(
+			Collections.singletonMap(
+				LocaleUtil.getDefault(), RandomTestUtil.randomString()),
+			Collections.singletonMap(
+				LocaleUtil.getDefault(), RandomTestUtil.randomString()),
+			DepotConstants.TYPE_ASSET_LIBRARY,
+			ServiceContextTestUtil.getServiceContext());
+		Group liveGroup = GroupTestUtil.addGroup();
+
+		DepotTestUtil.withRemoteStagingEnabled(
+			liveDepotEntry, liveGroup,
+			(stagingDepotEntry, stagingGroup) ->
+				_testDepotEntryFileShortcutAfterPublishingConnectedSite(
+					liveDepotEntry, liveGroup, stagingDepotEntry,
+					stagingGroup));
+
+		_depotEntryLocalService.deleteDepotEntry(liveDepotEntry);
+		_groupLocalService.deleteGroup(liveGroup);
+	}
+
+	private void _testDepotEntryFileShortcutAfterPublishingConnectedSite(
+			DepotEntry liveDepotEntry, Group liveGroup,
+			DepotEntry stagingDepotEntry, Group stagingGroup)
+		throws Exception {
+
+		FileEntry stagingFileEntry = _dlAppLocalService.addFileEntry(
+			null, TestPropsValues.getUserId(), stagingDepotEntry.getGroupId(),
+			DLFolderConstants.DEFAULT_PARENT_FOLDER_ID,
+			RandomTestUtil.randomString(),
+			ContentTypes.APPLICATION_OCTET_STREAM, RandomTestUtil.randomBytes(),
+			null, null, null,
+			ServiceContextTestUtil.getServiceContext(
+				stagingDepotEntry.getGroupId()));
+
+		DepotStagingTestUtil.publishLayouts(
+			stagingDepotEntry.getGroup(), liveDepotEntry.getGroup());
+
+		FileShortcut stagingFileShortcut = _dlAppLocalService.addFileShortcut(
+			null, TestPropsValues.getUserId(), stagingGroup.getGroupId(),
+			DLFolderConstants.DEFAULT_PARENT_FOLDER_ID,
+			stagingFileEntry.getFileEntryId(),
+			ServiceContextTestUtil.getServiceContext(
+				stagingGroup.getGroupId()));
+
+		DepotStagingTestUtil.publishLayouts(stagingGroup, liveGroup);
+
+		DLFileShortcut liveDLFileShortcut =
+			_dlFileShortcutLocalService.getDLFileShortcutByUuidAndGroupId(
+				stagingFileShortcut.getUuid(), liveGroup.getGroupId());
+		FileEntry liveFileEntry =
+			_dlAppLocalService.getFileEntryByUuidAndGroupId(
+				stagingFileEntry.getUuid(), liveDepotEntry.getGroupId());
+
+		Assert.assertEquals(
+			liveFileEntry.getFileEntryId(),
+			liveDLFileShortcut.getToFileEntryId());
 	}
 
 	@Inject
