@@ -22,8 +22,14 @@ import com.liferay.depot.test.util.DepotTestUtil;
 import com.liferay.document.library.kernel.model.DLFolderConstants;
 import com.liferay.document.library.kernel.model.DLVersionNumberIncrease;
 import com.liferay.document.library.kernel.service.DLAppLocalService;
+import com.liferay.dynamic.data.mapping.form.field.type.constants.DDMFormFieldTypeConstants;
+import com.liferay.dynamic.data.mapping.model.DDMForm;
 import com.liferay.dynamic.data.mapping.model.DDMStructure;
 import com.liferay.dynamic.data.mapping.model.DDMTemplate;
+import com.liferay.dynamic.data.mapping.model.Value;
+import com.liferay.dynamic.data.mapping.storage.DDMFormFieldValue;
+import com.liferay.dynamic.data.mapping.storage.DDMFormValues;
+import com.liferay.dynamic.data.mapping.test.util.DDMFormTestUtil;
 import com.liferay.dynamic.data.mapping.test.util.DDMStructureTestUtil;
 import com.liferay.dynamic.data.mapping.test.util.DDMTemplateTestUtil;
 import com.liferay.friendly.url.model.FriendlyURLEntry;
@@ -37,6 +43,9 @@ import com.liferay.journal.test.util.JournalTestUtil;
 import com.liferay.layout.test.util.LayoutTestUtil;
 import com.liferay.petra.string.StringBundler;
 import com.liferay.petra.string.StringPool;
+import com.liferay.portal.kernel.json.JSONFactory;
+import com.liferay.portal.kernel.json.JSONObject;
+import com.liferay.portal.kernel.json.JSONUtil;
 import com.liferay.portal.kernel.model.Group;
 import com.liferay.portal.kernel.model.GroupConstants;
 import com.liferay.portal.kernel.model.Layout;
@@ -66,6 +75,7 @@ import jakarta.portlet.PortletPreferences;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.Assert;
 import org.junit.Before;
@@ -366,6 +376,77 @@ public class DepotEntryJournalArticleStagingTest {
 	}
 
 	@Test
+	@TestInfo("LPD-XXX")
+	public void testRemoteStagedGroupJournalArticleWithDepotEntryImageField()
+		throws Exception {
+
+		DepotTestUtil.withRemoteStagingEnabled(
+			_liveDepotEntry, _liveGroup,
+			(stagingDepotEntry, stagingGroup) -> {
+				Group liveDepotEntryGroup = _liveDepotEntry.getGroup();
+
+				Group stagingDepotEntryGroup = stagingDepotEntry.getGroup();
+
+				FileEntry fileEntry = _addFileEntry(
+					stagingDepotEntryGroup.getGroupId());
+
+				DepotStagingTestUtil.publishLayouts(
+					stagingDepotEntryGroup, liveDepotEntryGroup);
+
+				DDMForm ddmForm = DDMFormTestUtil.createDDMForm();
+
+				ddmForm.addDDMFormField(
+					DDMFormTestUtil.createDDMFormField(
+						"image", "image", DDMFormFieldTypeConstants.IMAGE,
+						"image", false, false, false));
+
+				DDMStructure ddmStructure = DDMStructureTestUtil.addStructure(
+					stagingGroup.getGroupId(), JournalArticle.class.getName(),
+					ddmForm);
+
+				DDMTemplate ddmTemplate = DDMTemplateTestUtil.addTemplate(
+					stagingGroup.getGroupId(), ddmStructure.getStructureId(),
+					_portal.getClassNameId(JournalArticle.class));
+
+				JournalArticle journalArticle =
+					JournalTestUtil.addArticleWithXMLContent(
+						stagingGroup.getGroupId(),
+						_getImageFieldContent(fileEntry),
+						ddmStructure.getStructureKey(),
+						ddmTemplate.getTemplateKey());
+
+				DepotStagingTestUtil.publishLayouts(stagingGroup, _liveGroup);
+
+				_assertLiveImageField(
+					fileEntry, journalArticle, liveDepotEntryGroup);
+
+				fileEntry = _addFileEntry(stagingDepotEntryGroup.getGroupId());
+
+				DepotStagingTestUtil.publishLayouts(
+					stagingDepotEntryGroup, liveDepotEntryGroup);
+
+				journalArticle = JournalTestUtil.updateArticle(
+					journalArticle, journalArticle.getTitle(),
+					_getImageFieldContent(fileEntry));
+
+				DepotStagingTestUtil.publishLayouts(stagingGroup, _liveGroup);
+
+				_assertLiveImageField(
+					fileEntry, journalArticle, liveDepotEntryGroup);
+
+				_dlAppLocalService.deleteFileEntry(fileEntry.getFileEntryId());
+
+				DepotStagingTestUtil.publishLayouts(
+					stagingDepotEntryGroup, liveDepotEntryGroup);
+				DepotStagingTestUtil.publishLayouts(stagingGroup, _liveGroup);
+
+				Assert.assertNull(
+					_dlAppLocalService.fetchFileEntryByUuidAndGroupId(
+						fileEntry.getUuid(), liveDepotEntryGroup.getGroupId()));
+			});
+	}
+
+	@Test
 	@TestInfo("LPD-117655")
 	public void testStagedDepotEntryJournalArticleUpdatingFriendlyURL()
 		throws Exception {
@@ -406,6 +487,54 @@ public class DepotEntryJournalArticleStagingTest {
 			ServiceContextTestUtil.getServiceContext());
 	}
 
+	private FileEntry _addFileEntry(long groupId) throws Exception {
+		return _dlAppLocalService.addFileEntry(
+			null, TestPropsValues.getUserId(), groupId,
+			DLFolderConstants.DEFAULT_PARENT_FOLDER_ID,
+			StringUtil.randomString(), ContentTypes.TEXT_PLAIN,
+			StringUtil.randomString(), StringPool.BLANK,
+			StringUtil.randomString(), StringPool.BLANK,
+			RandomTestUtil.randomBytes(), null, null, null,
+			ServiceContextTestUtil.getServiceContext(groupId));
+	}
+
+	private void _assertLiveImageField(
+			FileEntry fileEntry, JournalArticle journalArticle,
+			Group liveDepotEntryGroup)
+		throws Exception {
+
+		JournalArticle liveJournalArticle =
+			_journalArticleLocalService.fetchLatestArticle(
+				_liveGroup.getGroupId(), journalArticle.getArticleId(),
+				WorkflowConstants.STATUS_APPROVED);
+
+		DDMFormValues ddmFormValues = liveJournalArticle.getDDMFormValues();
+
+		Map<String, List<DDMFormFieldValue>> ddmFormFieldValuesMap =
+			ddmFormValues.getDDMFormFieldValuesMap(true);
+
+		List<DDMFormFieldValue> ddmFormFieldValues = ddmFormFieldValuesMap.get(
+			"image");
+
+		DDMFormFieldValue ddmFormFieldValue = ddmFormFieldValues.get(0);
+
+		Value value = ddmFormFieldValue.getValue();
+
+		JSONObject jsonObject = _jsonFactory.createJSONObject(
+			value.getString(LocaleUtil.getSiteDefault()));
+
+		FileEntry liveFileEntry =
+			_dlAppLocalService.getFileEntryByUuidAndGroupId(
+				fileEntry.getUuid(), liveDepotEntryGroup.getGroupId());
+
+		Assert.assertEquals(
+			liveFileEntry.getFileEntryId(), jsonObject.getLong("fileEntryId"));
+
+		Assert.assertEquals(
+			liveDepotEntryGroup.getGroupId(), jsonObject.getLong("groupId"));
+		Assert.assertEquals(fileEntry.getUuid(), jsonObject.getString("uuid"));
+	}
+
 	private String _getAssetEntryXml(String className, String classUuid) {
 		return StringBundler.concat(
 			"<?xml version=\"1.0\"?><asset-entry><asset-entry-type>", className,
@@ -417,6 +546,36 @@ public class DepotEntryJournalArticleStagingTest {
 		return StringBundler.concat(
 			_portal.getPathContext(), "/documents/d", group.getFriendlyURL(),
 			StringPool.SLASH, urlTitle);
+	}
+
+	private String _getImageFieldContent(FileEntry fileEntry) {
+		String languageId = LocaleUtil.toLanguageId(
+			LocaleUtil.getSiteDefault());
+
+		return StringBundler.concat(
+			"<?xml version=\"1.0\"?><root available-locales=\"", languageId,
+			"\" default-locale=\"", languageId,
+			"\"><dynamic-element field-reference=\"image\" ",
+			"index-type=\"text\" instance-id=\"",
+			RandomTestUtil.randomString(8),
+			"\" name=\"image\" type=\"image\"><dynamic-content ",
+			"language-id=\"", languageId, "\"><![CDATA[",
+			JSONUtil.put(
+				"alt", StringPool.BLANK
+			).put(
+				"fileEntryId", fileEntry.getFileEntryId()
+			).put(
+				"groupId", fileEntry.getGroupId()
+			).put(
+				"name", fileEntry.getTitle()
+			).put(
+				"title", fileEntry.getTitle()
+			).put(
+				"type", "document"
+			).put(
+				"uuid", fileEntry.getUuid()
+			),
+			"]]></dynamic-content></dynamic-element></root>");
 	}
 
 	private String _getLiveURLTitle(
@@ -561,6 +720,9 @@ public class DepotEntryJournalArticleStagingTest {
 
 	@Inject
 	private JournalFolderLocalService _journalFolderLocalService;
+
+	@Inject
+	private JSONFactory _jsonFactory;
 
 	@Inject
 	private LayoutLocalService _layoutLocalService;
