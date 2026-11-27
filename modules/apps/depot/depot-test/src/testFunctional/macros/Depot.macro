@@ -183,54 +183,6 @@ definition {
 	}
 
 	@summary = "Default summary"
-	macro configureDDMStructures(depotName = null, siteName = null, tableEntryText = null) {
-		DepotNavigator.gotoEdit(depotName = ${depotName});
-
-		DepotNavigator.gotoSites(depotName = ${depotName});
-
-		if (isSet(makeWcUnavailable)) {
-			LexiconTable.clickEllipsisItem(
-				item = "Make Structures Unavailable",
-				tableEntry = ${siteName});
-
-			AssertConfirm(value1 = "After disabling structure and document type sharing, any site content that uses the structures or document types will be invalid. Do you want to disable structure and document type sharing?");
-
-			Alert.viewSuccessMessage();
-
-			AssertTextEquals(
-				key_tableEntry = ${siteName},
-				key_tableEntryText = ${tableEntryText},
-				locator1 = "LexiconTable#TABLE_ENTRY_TEXT",
-				value1 = ${tableEntryText});
-		}
-		else {
-			LexiconTable.clickEllipsisItem(
-				item = "Make Structures Available",
-				tableEntry = ${siteName});
-
-			AssertConfirm(value1 = "You will not be able to disconnect this site when structure and document type sharing is enabled. In order to disconnect this site from this asset library, you must disable structure and document type sharing first.");
-
-			Alert.viewSuccessMessage();
-
-			AssertTextEquals(
-				key_tableEntry = ${siteName},
-				key_tableEntryText = ${tableEntryText},
-				locator1 = "LexiconTable#TABLE_ENTRY_TEXT_2",
-				value1 = ${tableEntryText});
-
-			if (isSet(disconnectDisabled)) {
-				Click.waitForMenuToggleJSClick(
-					key_tableEntry = ${siteName},
-					locator1 = "LexiconTable#TABLE_ENTRY_ELLIPSIS");
-
-				AssertElementPresent(
-					key_menuItem = "Disconnect",
-					locator1 = "MenuItem#DISABLED_MENU_ITEM_2");
-			}
-		}
-	}
-
-	@summary = "Default summary"
 	macro configureDirectoryIndexing(directoryIndexing = null) {
 		if (${directoryIndexing} == "Enabled") {
 			Check.checkToggleSwitch(
@@ -325,45 +277,6 @@ definition {
 	}
 
 	@summary = "Default summary"
-	macro deactivateStaging(depotName = null) {
-		LexiconEntry.gotoHeaderMenuItem(menuItem = "Staging Configuration");
-
-		if (IsElementPresent(locator1 = "SiteSettingsStaging#ENABLED_ON_LOCAL_LIVE_CHECKBOX")) {
-			Check.checkHiddenToggleSwitch(locator1 = "SiteSettingsStaging#NONE_RADIO");
-
-			AssertClickNoError(
-				locator1 = "Button#SAVE",
-				value1 = "Save");
-
-			AssertConfirm(value1 = "Are you sure you want to deactivate staging for ${depotName}?");
-
-			AssertTextEquals.assertPartialText(
-				locator1 = "Message#SUCCESS",
-				value1 = "Staging is successfully disabled.");
-		}
-		else if (IsElementPresent(locator1 = "SiteSettingsStaging#ENABLED_ON_REMOTE_LIVE_CHECKBOX")) {
-			Check.checkHiddenToggleSwitch(locator1 = "SiteSettingsStaging#NONE_RADIO");
-
-			AssertClickNoError(
-				locator1 = "Button#SAVE",
-				value1 = "Save");
-
-			AssertConfirm(value1 = "Are you sure you want to deactivate staging for ${depotName}?");
-
-			AssertTextEquals.assertPartialText(
-				locator1 = "Message#SUCCESS",
-				value1 = "Staging is successfully disabled.");
-		}
-
-		if (isSet(remoteStaging)) {
-			AssertElementNotPresent(locator1 = "SiteSettingsStaging#ENABLED_ON_REMOTE_LIVE_CHECKBOX");
-		}
-		else {
-			AssertElementNotPresent(locator1 = "SiteSettingsStaging#ENABLED_ON_LOCAL_LIVE_CHECKBOX");
-		}
-	}
-
-	@summary = "Default summary"
 	macro deleteContentViaBulkEditing(dmDocumentTitle = null, webContentTitle = null) {
 		if (isSet(webContentTitle)) {
 			Check(
@@ -404,15 +317,6 @@ definition {
 		AssertConfirm(value1 = "Removing an asset library can affect sites that use the contents stored in it. Are you sure you want to continue removing this asset library?");
 
 		Alert.viewSuccessMessage();
-	}
-
-	@summary = "Default summary"
-	macro disableStagingDepot(depotName = null, remoteStaging = null) {
-		DepotNavigator.openDepotStagingConfiguration(
-			depotName = ${depotName},
-			remoteStaging = ${remoteStaging});
-
-		Depot.deactivateStaging(depotName = ${depotName});
 	}
 
 	@summary = "Default summary"
@@ -506,22 +410,6 @@ definition {
 				locator1 = "TextInput#NAME",
 				value1 = ${depotNameEdit});
 		}
-	}
-
-	@summary = "Default summary"
-	macro getGroupID(depotName = null) {
-		ApplicationsMenu.gotoPortlet(
-			category = "In Maintenance",
-			panel = "Applications",
-			portlet = "Asset Libraries");
-
-		DepotNavigator.gotoDepotPortlet(
-			depotName = ${depotName},
-			portlet = "Asset Library Settings");
-
-		var groupId = selenium.getElementValue("//input[contains(@id,'groupId')]");
-
-		return ${groupId};
 	}
 
 	@summary = "Default summary"
