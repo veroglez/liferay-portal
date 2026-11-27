@@ -12,6 +12,9 @@ import com.liferay.depot.service.DepotEntryGroupRelLocalService;
 import com.liferay.depot.service.DepotEntryLocalService;
 import com.liferay.depot.test.util.DepotStagingTestUtil;
 import com.liferay.depot.test.util.DepotTestUtil;
+import com.liferay.document.library.kernel.model.DLFolderConstants;
+import com.liferay.document.library.kernel.model.DLVersionNumberIncrease;
+import com.liferay.document.library.kernel.service.DLAppLocalService;
 import com.liferay.dynamic.data.mapping.model.DDMStructure;
 import com.liferay.dynamic.data.mapping.model.DDMTemplate;
 import com.liferay.dynamic.data.mapping.test.util.DDMStructureTestUtil;
@@ -19,13 +22,19 @@ import com.liferay.dynamic.data.mapping.test.util.DDMTemplateTestUtil;
 import com.liferay.exportimport.kernel.configuration.ExportImportConfigurationParameterMapFactoryUtil;
 import com.liferay.exportimport.kernel.service.StagingLocalService;
 import com.liferay.exportimport.kernel.staging.StagingUtil;
+import com.liferay.friendly.url.model.FriendlyURLEntry;
+import com.liferay.friendly.url.service.FriendlyURLEntryLocalService;
+import com.liferay.journal.constants.JournalFolderConstants;
 import com.liferay.journal.model.JournalArticle;
 import com.liferay.journal.service.JournalArticleLocalService;
 import com.liferay.journal.test.util.JournalTestUtil;
 import com.liferay.petra.function.UnsafeRunnable;
 import com.liferay.petra.lang.SafeCloseable;
+import com.liferay.petra.string.StringBundler;
+import com.liferay.petra.string.StringPool;
 import com.liferay.portal.kernel.model.Group;
 import com.liferay.portal.kernel.model.Layout;
+import com.liferay.portal.kernel.repository.model.FileEntry;
 import com.liferay.portal.kernel.service.GroupLocalService;
 import com.liferay.portal.kernel.service.LayoutLocalService;
 import com.liferay.portal.kernel.service.ServiceContext;
@@ -38,6 +47,7 @@ import com.liferay.portal.kernel.test.util.RandomTestUtil;
 import com.liferay.portal.kernel.test.util.ServiceContextTestUtil;
 import com.liferay.portal.kernel.test.util.TestPropsValues;
 import com.liferay.portal.kernel.test.util.UserTestUtil;
+import com.liferay.portal.kernel.util.ContentTypes;
 import com.liferay.portal.kernel.util.HashMapBuilder;
 import com.liferay.portal.kernel.util.LocaleUtil;
 import com.liferay.portal.kernel.util.Portal;
@@ -97,6 +107,106 @@ public class DepotEntryJournalArticleStagingTest {
 			() -> _testStagedGroupJournalArticleWithDepotEntryDDMStructure(
 				_liveDepotEntry.getGroup(), _liveGroup,
 				_remoteStagingDepotEntry.getGroup(), _remoteStagingGroup));
+	}
+
+	@Test
+	@TestInfo("LPD-117982")
+	public void testRemoteStagedGroupJournalArticleWithDepotEntryFileEntry()
+		throws Exception {
+
+		_withRemoteStagingEnabled(
+			() -> {
+				Group liveDepotEntryGroup = _liveDepotEntry.getGroup();
+
+				Group remoteStagingDepotEntryGroup =
+					_remoteStagingDepotEntry.getGroup();
+
+				ServiceContext serviceContext =
+					ServiceContextTestUtil.getServiceContext(
+						remoteStagingDepotEntryGroup.getGroupId());
+
+				FileEntry fileEntry = _dlAppLocalService.addFileEntry(
+					null, TestPropsValues.getUserId(),
+					remoteStagingDepotEntryGroup.getGroupId(),
+					DLFolderConstants.DEFAULT_PARENT_FOLDER_ID,
+					StringUtil.randomString(), ContentTypes.TEXT_PLAIN,
+					StringUtil.randomString(), StringPool.BLANK,
+					StringUtil.randomString(), StringUtil.randomString(),
+					RandomTestUtil.randomBytes(), null, null, null,
+					serviceContext);
+
+				_publishLayouts(
+					remoteStagingDepotEntryGroup, liveDepotEntryGroup);
+
+				FriendlyURLEntry friendlyURLEntry =
+					_friendlyURLEntryLocalService.getMainFriendlyURLEntry(
+						_portal.getClassNameId(FileEntry.class),
+						fileEntry.getFileEntryId());
+
+				String urlTitle = friendlyURLEntry.getUrlTitle();
+
+				String stagingFileEntryURL = _getFileEntryURL(
+					remoteStagingDepotEntryGroup, urlTitle);
+
+				JournalArticle journalArticle = JournalTestUtil.addArticle(
+					_remoteStagingGroup.getGroupId(),
+					JournalFolderConstants.DEFAULT_PARENT_FOLDER_ID,
+					RandomTestUtil.randomString(),
+					"<img src=\"" + stagingFileEntryURL + "\" />");
+
+				_publishLayouts(_remoteStagingGroup, _liveGroup);
+
+				String liveContent = StringUtil.replace(
+					journalArticle.getContent(), stagingFileEntryURL,
+					_getFileEntryURL(liveDepotEntryGroup, urlTitle));
+
+				Assert.assertNotEquals(
+					journalArticle.getContent(), liveContent);
+
+				JournalArticle liveJournalArticle =
+					_journalArticleLocalService.fetchLatestArticle(
+						_liveGroup.getGroupId(), journalArticle.getArticleId(),
+						WorkflowConstants.STATUS_APPROVED);
+
+				Assert.assertEquals(
+					liveContent, liveJournalArticle.getContent());
+
+				String title = StringUtil.randomString();
+
+				_dlAppLocalService.updateFileEntry(
+					TestPropsValues.getUserId(), fileEntry.getFileEntryId(),
+					StringUtil.randomString(), ContentTypes.TEXT_PLAIN, title,
+					urlTitle, StringPool.BLANK, StringPool.BLANK,
+					DLVersionNumberIncrease.MINOR, RandomTestUtil.randomBytes(),
+					null, null, null, serviceContext);
+
+				_publishLayouts(
+					remoteStagingDepotEntryGroup, liveDepotEntryGroup);
+				_publishLayouts(_remoteStagingGroup, _liveGroup);
+
+				liveJournalArticle =
+					_journalArticleLocalService.fetchLatestArticle(
+						_liveGroup.getGroupId(), journalArticle.getArticleId(),
+						WorkflowConstants.STATUS_APPROVED);
+
+				Assert.assertEquals(
+					liveContent, liveJournalArticle.getContent());
+
+				FileEntry liveFileEntry =
+					_dlAppLocalService.getFileEntryByUuidAndGroupId(
+						fileEntry.getUuid(), liveDepotEntryGroup.getGroupId());
+
+				Assert.assertEquals(title, liveFileEntry.getTitle());
+
+				FriendlyURLEntry liveFriendlyURLEntry =
+					_friendlyURLEntryLocalService.fetchFriendlyURLEntry(
+						liveDepotEntryGroup.getGroupId(),
+						_portal.getClassNameId(FileEntry.class), urlTitle);
+
+				Assert.assertEquals(
+					liveFileEntry.getFileEntryId(),
+					liveFriendlyURLEntry.getClassPK());
+			});
 	}
 
 	@Test
@@ -178,6 +288,12 @@ public class DepotEntryJournalArticleStagingTest {
 
 		_groupLocalService.updateGroup(
 			liveGroup.getGroupId(), typeSettingsUnicodeProperties.toString());
+	}
+
+	private String _getFileEntryURL(Group group, String urlTitle) {
+		return StringBundler.concat(
+			_portal.getPathContext(), "/documents/d", group.getFriendlyURL(),
+			StringPool.SLASH, urlTitle);
 	}
 
 	private String _getLiveURLTitle(
@@ -370,6 +486,12 @@ public class DepotEntryJournalArticleStagingTest {
 
 	@Inject
 	private DepotEntryLocalService _depotEntryLocalService;
+
+	@Inject
+	private DLAppLocalService _dlAppLocalService;
+
+	@Inject
+	private FriendlyURLEntryLocalService _friendlyURLEntryLocalService;
 
 	@Inject
 	private GroupLocalService _groupLocalService;
