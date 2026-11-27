@@ -89,6 +89,17 @@ public class DepotEntryJournalArticleStagingTest {
 	}
 
 	@Test
+	@TestInfo("LPD-117982")
+	public void testRemoteStagedGroupJournalArticleWithDepotEntryDDMStructure()
+		throws Exception {
+
+		_withRemoteStagingEnabled(
+			() -> _testStagedGroupJournalArticleWithDepotEntryDDMStructure(
+				_liveDepotEntry.getGroup(), _liveGroup,
+				_remoteStagingDepotEntry.getGroup(), _remoteStagingGroup));
+	}
+
+	@Test
 	@TestInfo("LPD-117655")
 	public void testStagedDepotEntryJournalArticleUpdatingFriendlyURL()
 		throws Exception {
@@ -116,87 +127,9 @@ public class DepotEntryJournalArticleStagingTest {
 						true, stagingDepotEntry.getDepotEntryId(),
 						stagingGroup.getGroupId(), true);
 
-					DDMStructure ddmStructure =
-						DDMStructureTestUtil.addStructure(
-							stagingDepotEntry.getGroupId(),
-							JournalArticle.class.getName());
-
-					DDMTemplate ddmTemplate = DDMTemplateTestUtil.addTemplate(
-						stagingDepotEntry.getGroupId(),
-						ddmStructure.getStructureId(),
-						_portal.getClassNameId(JournalArticle.class));
-
-					DepotStagingTestUtil.publishLayouts(
-						stagingDepotEntry.getGroup(),
-						_liveDepotEntry.getGroup());
-
-					JournalArticle journalArticle =
-						_journalArticleLocalService.addArticle(
-							null, TestPropsValues.getUserId(),
-							stagingGroup.getGroupId(), 0,
-							HashMapBuilder.put(
-								LocaleUtil.getDefault(),
-								RandomTestUtil.randomString()
-							).build(),
-							null,
-							DDMStructureTestUtil.getSampleStructuredContent(),
-							ddmStructure.getStructureId(),
-							ddmTemplate.getTemplateKey(),
-							ServiceContextTestUtil.getServiceContext(
-								stagingGroup.getGroupId()));
-
-					DepotStagingTestUtil.publishLayouts(
-						stagingGroup, _liveGroup);
-
-					JournalArticle liveJournalArticle =
-						_journalArticleLocalService.fetchLatestArticle(
-							_liveGroup.getGroupId(),
-							journalArticle.getArticleId(),
-							WorkflowConstants.STATUS_APPROVED);
-
-					Assert.assertEquals(
-						journalArticle.getTitle(),
-						liveJournalArticle.getTitle());
-
-					DDMStructure liveDDMStructure =
-						liveJournalArticle.getDDMStructure();
-
-					Assert.assertEquals(
-						_liveDepotEntry.getGroupId(),
-						liveDDMStructure.getGroupId());
-					Assert.assertEquals(
-						ddmStructure.getUuid(), liveDDMStructure.getUuid());
-
-					journalArticle = JournalTestUtil.updateArticle(
-						journalArticle, RandomTestUtil.randomString());
-
-					DepotStagingTestUtil.publishLayouts(
-						stagingGroup, _liveGroup);
-
-					liveJournalArticle =
-						_journalArticleLocalService.fetchLatestArticle(
-							_liveGroup.getGroupId(),
-							journalArticle.getArticleId(),
-							WorkflowConstants.STATUS_APPROVED);
-
-					Assert.assertEquals(
-						journalArticle.getTitle(),
-						liveJournalArticle.getTitle());
-
-					_journalArticleLocalService.deleteArticle(
-						stagingGroup.getGroupId(),
-						journalArticle.getArticleId(),
-						ServiceContextTestUtil.getServiceContext(
-							stagingGroup.getGroupId()));
-
-					DepotStagingTestUtil.publishLayouts(
-						stagingGroup, _liveGroup);
-
-					Assert.assertNull(
-						_journalArticleLocalService.fetchLatestArticle(
-							_liveGroup.getGroupId(),
-							journalArticle.getArticleId(),
-							WorkflowConstants.STATUS_ANY));
+					_testStagedGroupJournalArticleWithDepotEntryDDMStructure(
+						_liveDepotEntry.getGroup(), _liveGroup,
+						stagingDepotEntry.getGroup(), stagingGroup);
 				}));
 	}
 
@@ -322,6 +255,72 @@ public class DepotEntryJournalArticleStagingTest {
 
 		Assert.assertEquals(
 			urlTitle, _getLiveURLTitle(journalArticle, liveGroup));
+	}
+
+	private void _testStagedGroupJournalArticleWithDepotEntryDDMStructure(
+			Group liveDepotEntryGroup, Group liveGroup,
+			Group stagingDepotEntryGroup, Group stagingGroup)
+		throws Exception {
+
+		DDMStructure ddmStructure = DDMStructureTestUtil.addStructure(
+			stagingDepotEntryGroup.getGroupId(),
+			JournalArticle.class.getName());
+
+		DDMTemplate ddmTemplate = DDMTemplateTestUtil.addTemplate(
+			stagingDepotEntryGroup.getGroupId(), ddmStructure.getStructureId(),
+			_portal.getClassNameId(JournalArticle.class));
+
+		_publishLayouts(stagingDepotEntryGroup, liveDepotEntryGroup);
+
+		JournalArticle journalArticle = _journalArticleLocalService.addArticle(
+			null, TestPropsValues.getUserId(), stagingGroup.getGroupId(), 0,
+			HashMapBuilder.put(
+				LocaleUtil.getDefault(), RandomTestUtil.randomString()
+			).build(),
+			null, DDMStructureTestUtil.getSampleStructuredContent(),
+			ddmStructure.getStructureId(), ddmTemplate.getTemplateKey(),
+			ServiceContextTestUtil.getServiceContext(
+				stagingGroup.getGroupId()));
+
+		_publishLayouts(stagingGroup, liveGroup);
+
+		JournalArticle liveJournalArticle =
+			_journalArticleLocalService.fetchLatestArticle(
+				liveGroup.getGroupId(), journalArticle.getArticleId(),
+				WorkflowConstants.STATUS_APPROVED);
+
+		Assert.assertEquals(
+			journalArticle.getTitle(), liveJournalArticle.getTitle());
+
+		DDMStructure liveDDMStructure = liveJournalArticle.getDDMStructure();
+
+		Assert.assertEquals(
+			liveDepotEntryGroup.getGroupId(), liveDDMStructure.getGroupId());
+		Assert.assertEquals(ddmStructure.getUuid(), liveDDMStructure.getUuid());
+
+		journalArticle = JournalTestUtil.updateArticle(
+			journalArticle, RandomTestUtil.randomString());
+
+		_publishLayouts(stagingGroup, liveGroup);
+
+		liveJournalArticle = _journalArticleLocalService.fetchLatestArticle(
+			liveGroup.getGroupId(), journalArticle.getArticleId(),
+			WorkflowConstants.STATUS_APPROVED);
+
+		Assert.assertEquals(
+			journalArticle.getTitle(), liveJournalArticle.getTitle());
+
+		_journalArticleLocalService.deleteArticle(
+			stagingGroup.getGroupId(), journalArticle.getArticleId(),
+			ServiceContextTestUtil.getServiceContext(
+				stagingGroup.getGroupId()));
+
+		_publishLayouts(stagingGroup, liveGroup);
+
+		Assert.assertNull(
+			_journalArticleLocalService.fetchLatestArticle(
+				liveGroup.getGroupId(), journalArticle.getArticleId(),
+				WorkflowConstants.STATUS_ANY));
 	}
 
 	private void _withRemoteStagingEnabled(
