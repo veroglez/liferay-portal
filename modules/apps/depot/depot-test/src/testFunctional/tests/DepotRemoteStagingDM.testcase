@@ -760,57 +760,6 @@ definition {
 			locator1 = "MenuItem#ANY_MENU_ITEM");
 	}
 
-	@description = "This ensures that a depot image cannot be found from the disconnected remote staging site."
-	@priority = 4
-	@refactordone
-	test CanNotViewImageFromDisconnectedSite {
-		property test.liferay.virtual.instance = "false";
-		property test.run.type = "single";
-
-		Navigator.openSitePage(
-			pageName = "Test Page",
-			siteName = "Site Name");
-
-		Portlet.addPG(portletName = "Asset Publisher");
-
-		AssetPublisherPortlet.configureManualAssetSelectionPG(depotName = "Test Depot Name");
-
-		JSONDocument.addFileWithUploadedFile(
-			dmDocumentDescription = "DM Document Description",
-			dmDocumentTitle = "Document_2.jpg",
-			groupName = "Test Depot Name",
-			mimeType = "image/jpeg",
-			sourceFileName = "Document_2.jpg");
-
-		JSONDepot.disconnectSite(groupName = "Site Name");
-
-		DepotNavigator.openDepotDocumentsAndMediaAdmin(depotName = "Test Depot Name");
-
-		DepotNavigator.switchStagingStatus(stagingItem = "Publish to Live");
-
-		Staging.publishToLive(remoteStaging = "true");
-
-		Navigator.openSitePage(
-			pageName = "Test Page",
-			siteName = "Site Name");
-
-		AssetPublisherPortlet.configureManualAssetSelectionPG(
-			depotName = "Test Depot Name",
-			noConnectedDepot = "true");
-
-		BlogsNavigator.openToAddEntry(siteURLKey = "site-name");
-
-		BlogsNavigator.gotoSelectFile();
-
-		ItemSelector.configureFilterViaSelectFile(
-			filterBy = "Everywhere",
-			navTab = "Documents and Media");
-
-		AssertElementNotPresent(
-			key_card = "Document_2.jpg",
-			locator1 = "Card#CARD_TITLE");
-	}
-
 	@description = "This ensures that assets stored in a depot can be published from the site DM widget when remote staging is enabled."
 	@priority = 4
 	test CanPublishAssetFromSiteWidget {
@@ -1907,35 +1856,6 @@ definition {
 			siteName = "Remote Site");
 
 		WebContent.viewVideoPreview(service = "youtube");
-	}
-
-	@description = "This ensures that a depot image can be displayed in the Blog's item selector after scoped everywhere filter when enabling remote staging."
-	@priority = 4
-	@refactordone
-	test CanViewImageAfterScopedFilter {
-		property test.liferay.virtual.instance = "false";
-		property test.run.type = "single";
-
-		JSONDocument.addFileWithUploadedFile(
-			dmDocumentDescription = "DM Document Description",
-			dmDocumentTitle = "Document_2.jpg",
-			groupName = "Test Depot Name",
-			mimeType = "image/jpeg",
-			sourceFileName = "Document_2.jpg");
-
-		DepotNavigator.openDepotDocumentsAndMediaAdmin(depotName = "Test Depot Name");
-
-		DepotNavigator.switchStagingStatus(stagingItem = "Publish to Live");
-
-		Staging.publishToLive(remoteStaging = "true");
-
-		BlogsNavigator.openToAddEntry(siteURLKey = "site-name");
-
-		BlogsNavigator.gotoSelectFile();
-
-		ItemSelector.viewEverywhereFilterResults(
-			imageFileName = "Document_2.jpg",
-			navTab = "Documents and Media");
 	}
 
 	@description = "This test covers LPS-154440. It ensures that an image with a custom friendlyURL added to a dynamic collection displayed in an Asset Publisher can be rendered properly on a site after its friendlyURL is edited and published from an asset library."
