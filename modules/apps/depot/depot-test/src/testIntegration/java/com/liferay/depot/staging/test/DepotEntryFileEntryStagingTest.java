@@ -19,7 +19,9 @@ import com.liferay.depot.test.util.DepotStagingTestUtil;
 import com.liferay.depot.test.util.DepotTestUtil;
 import com.liferay.document.library.constants.DLPortletKeys;
 import com.liferay.document.library.kernel.model.DLFileEntry;
+import com.liferay.document.library.kernel.model.DLFileEntryMetadata;
 import com.liferay.document.library.kernel.model.DLFileEntryType;
+import com.liferay.document.library.kernel.model.DLFileEntryTypeConstants;
 import com.liferay.document.library.kernel.model.DLFolder;
 import com.liferay.document.library.kernel.model.DLFolderConstants;
 import com.liferay.document.library.kernel.model.DLVersionNumberIncrease;
@@ -32,6 +34,7 @@ import com.liferay.dynamic.data.mapping.kernel.DDMFormFieldValue;
 import com.liferay.dynamic.data.mapping.kernel.DDMFormValues;
 import com.liferay.dynamic.data.mapping.kernel.LocalizedValue;
 import com.liferay.dynamic.data.mapping.model.DDMStructure;
+import com.liferay.dynamic.data.mapping.test.util.DDMStructureTestUtil;
 import com.liferay.dynamic.data.mapping.util.DDMBeanTranslator;
 import com.liferay.friendly.url.model.FriendlyURLEntry;
 import com.liferay.friendly.url.service.FriendlyURLEntryLocalService;
@@ -431,6 +434,75 @@ public class DepotEntryFileEntryStagingTest {
 							secondFolder, secondLiveDepotEntryGroup, layout,
 							portletId);
 					});
+			});
+	}
+
+	@Test
+	@TestInfo("LPD-XXX")
+	public void testRemoteStagedGroupFileEntryWithDepotEntryFileEntryType()
+		throws Exception {
+
+		DepotTestUtil.withRemoteStagingEnabled(
+			_liveDepotEntry, _liveGroup,
+			(stagingDepotEntry, stagingGroup) -> {
+				Group liveDepotEntryGroup = _liveDepotEntry.getGroup();
+
+				Group stagingDepotEntryGroup = stagingDepotEntry.getGroup();
+
+				DDMStructure ddmStructure = DDMStructureTestUtil.addStructure(
+					stagingDepotEntryGroup.getGroupId(),
+					DLFileEntryMetadata.class.getName());
+
+				DLFileEntryType dlFileEntryType =
+					_dlFileEntryTypeLocalService.addFileEntryType(
+						null, TestPropsValues.getUserId(),
+						stagingDepotEntryGroup.getGroupId(),
+						ddmStructure.getStructureId(), null,
+						HashMapBuilder.put(
+							LocaleUtil.getDefault(),
+							RandomTestUtil.randomString()
+						).build(),
+						Collections.emptyMap(),
+						DLFileEntryTypeConstants.FILE_ENTRY_TYPE_SCOPE_DEFAULT,
+						ServiceContextTestUtil.getServiceContext(
+							stagingDepotEntryGroup.getGroupId()));
+
+				DepotStagingTestUtil.publishLayouts(
+					stagingDepotEntryGroup, liveDepotEntryGroup);
+
+				ServiceContext serviceContext =
+					ServiceContextTestUtil.getServiceContext(
+						stagingGroup.getGroupId());
+
+				serviceContext.setAttribute(
+					"fileEntryTypeId", dlFileEntryType.getFileEntryTypeId());
+
+				FileEntry fileEntry = _dlAppLocalService.addFileEntry(
+					null, TestPropsValues.getUserId(),
+					stagingGroup.getGroupId(),
+					DLFolderConstants.DEFAULT_PARENT_FOLDER_ID,
+					StringUtil.randomString(), ContentTypes.TEXT_PLAIN,
+					RandomTestUtil.randomBytes(), null, null, null,
+					serviceContext);
+
+				DepotStagingTestUtil.publishLayouts(stagingGroup, _liveGroup);
+
+				FileEntry liveFileEntry =
+					_dlAppLocalService.getFileEntryByUuidAndGroupId(
+						fileEntry.getUuid(), _liveGroup.getGroupId());
+
+				DLFileEntry liveDLFileEntry =
+					(DLFileEntry)liveFileEntry.getModel();
+
+				DLFileEntryType liveDLFileEntryType =
+					_dlFileEntryTypeLocalService.getFileEntryType(
+						liveDLFileEntry.getFileEntryTypeId());
+
+				Assert.assertEquals(
+					liveDepotEntryGroup.getGroupId(),
+					liveDLFileEntryType.getGroupId());
+				Assert.assertEquals(
+					dlFileEntryType.getUuid(), liveDLFileEntryType.getUuid());
 			});
 	}
 
