@@ -38,6 +38,8 @@ import com.liferay.dynamic.data.mapping.test.util.DDMStructureTestUtil;
 import com.liferay.dynamic.data.mapping.util.DDMBeanTranslator;
 import com.liferay.friendly.url.model.FriendlyURLEntry;
 import com.liferay.friendly.url.service.FriendlyURLEntryLocalService;
+import com.liferay.layout.seo.model.LayoutSEOEntry;
+import com.liferay.layout.seo.service.LayoutSEOEntryLocalService;
 import com.liferay.layout.test.util.LayoutTestUtil;
 import com.liferay.petra.string.StringBundler;
 import com.liferay.petra.string.StringPool;
@@ -506,6 +508,61 @@ public class DepotEntryFileEntryStagingTest {
 			});
 	}
 
+	@Test
+	@TestInfo("LPD-XXX")
+	public void testRemoteStagedGroupLayoutSEOEntryWithDepotEntryFileEntry()
+		throws Exception {
+
+		DepotTestUtil.withRemoteStagingEnabled(
+			_liveDepotEntry, _liveGroup,
+			(stagingDepotEntry, stagingGroup) -> {
+				Group liveDepotEntryGroup = _liveDepotEntry.getGroup();
+
+				Group stagingDepotEntryGroup = stagingDepotEntry.getGroup();
+
+				FileEntry fileEntry = _addFileEntry(
+					stagingDepotEntryGroup.getGroupId(),
+					DLFolderConstants.DEFAULT_PARENT_FOLDER_ID);
+
+				DepotStagingTestUtil.publishLayouts(
+					stagingDepotEntryGroup, liveDepotEntryGroup);
+
+				Layout layout = LayoutTestUtil.addTypePortletLayout(
+					stagingGroup);
+
+				_layoutSEOEntryLocalService.updateLayoutSEOEntry(
+					TestPropsValues.getUserId(), stagingGroup.getGroupId(),
+					false, layout.getLayoutId(), false, Collections.emptyMap(),
+					Collections.emptyMap(),
+					fileEntry.getExternalReferenceCode(),
+					stagingDepotEntryGroup.getExternalReferenceCode(), false,
+					Collections.emptyMap(),
+					ServiceContextTestUtil.getServiceContext(
+						stagingGroup.getGroupId()));
+
+				DepotStagingTestUtil.publishLayouts(stagingGroup, _liveGroup);
+
+				Layout liveLayout =
+					_layoutLocalService.getLayoutByUuidAndGroupId(
+						layout.getUuid(), _liveGroup.getGroupId(), false);
+
+				LayoutSEOEntry liveLayoutSEOEntry =
+					_layoutSEOEntryLocalService.fetchLayoutSEOEntry(liveLayout);
+
+				Assert.assertEquals(
+					fileEntry.getExternalReferenceCode(),
+					liveLayoutSEOEntry.getOpenGraphImageFileEntryERC());
+				Assert.assertEquals(
+					liveDepotEntryGroup.getExternalReferenceCode(),
+					liveLayoutSEOEntry.getOpenGraphImageFileEntryScopeERC());
+
+				Assert.assertNotNull(
+					_dlAppLocalService.getFileEntryByExternalReferenceCode(
+						fileEntry.getExternalReferenceCode(),
+						liveDepotEntryGroup.getGroupId()));
+			});
+	}
+
 	private DepotEntry _addDepotEntry() throws Exception {
 		return _depotEntryLocalService.addDepotEntry(
 			HashMapBuilder.put(
@@ -695,6 +752,9 @@ public class DepotEntryFileEntryStagingTest {
 
 	@Inject
 	private LayoutLocalService _layoutLocalService;
+
+	@Inject
+	private LayoutSEOEntryLocalService _layoutSEOEntryLocalService;
 
 	@DeleteAfterTestRun
 	private DepotEntry _liveDepotEntry;
