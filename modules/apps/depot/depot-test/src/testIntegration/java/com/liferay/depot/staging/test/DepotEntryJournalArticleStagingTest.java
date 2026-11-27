@@ -26,9 +26,6 @@ import com.liferay.dynamic.data.mapping.model.DDMStructure;
 import com.liferay.dynamic.data.mapping.model.DDMTemplate;
 import com.liferay.dynamic.data.mapping.test.util.DDMStructureTestUtil;
 import com.liferay.dynamic.data.mapping.test.util.DDMTemplateTestUtil;
-import com.liferay.exportimport.kernel.configuration.ExportImportConfigurationParameterMapFactoryUtil;
-import com.liferay.exportimport.kernel.service.StagingLocalService;
-import com.liferay.exportimport.kernel.staging.StagingUtil;
 import com.liferay.friendly.url.model.FriendlyURLEntry;
 import com.liferay.friendly.url.service.FriendlyURLEntryLocalService;
 import com.liferay.journal.constants.JournalFolderConstants;
@@ -38,8 +35,6 @@ import com.liferay.journal.service.JournalArticleLocalService;
 import com.liferay.journal.service.JournalFolderLocalService;
 import com.liferay.journal.test.util.JournalTestUtil;
 import com.liferay.layout.test.util.LayoutTestUtil;
-import com.liferay.petra.function.UnsafeRunnable;
-import com.liferay.petra.lang.SafeCloseable;
 import com.liferay.petra.string.StringBundler;
 import com.liferay.petra.string.StringPool;
 import com.liferay.portal.kernel.model.Group;
@@ -47,7 +42,6 @@ import com.liferay.portal.kernel.model.GroupConstants;
 import com.liferay.portal.kernel.model.Layout;
 import com.liferay.portal.kernel.portlet.PortletPreferencesFactory;
 import com.liferay.portal.kernel.repository.model.FileEntry;
-import com.liferay.portal.kernel.service.GroupLocalService;
 import com.liferay.portal.kernel.service.LayoutLocalService;
 import com.liferay.portal.kernel.service.PortletPreferencesLocalService;
 import com.liferay.portal.kernel.service.ServiceContext;
@@ -55,17 +49,14 @@ import com.liferay.portal.kernel.test.TestInfo;
 import com.liferay.portal.kernel.test.rule.AggregateTestRule;
 import com.liferay.portal.kernel.test.rule.DeleteAfterTestRun;
 import com.liferay.portal.kernel.test.util.GroupTestUtil;
-import com.liferay.portal.kernel.test.util.PropsValuesTestUtil;
 import com.liferay.portal.kernel.test.util.RandomTestUtil;
 import com.liferay.portal.kernel.test.util.ServiceContextTestUtil;
 import com.liferay.portal.kernel.test.util.TestPropsValues;
-import com.liferay.portal.kernel.test.util.UserTestUtil;
 import com.liferay.portal.kernel.util.ContentTypes;
 import com.liferay.portal.kernel.util.HashMapBuilder;
 import com.liferay.portal.kernel.util.LocaleUtil;
 import com.liferay.portal.kernel.util.Portal;
 import com.liferay.portal.kernel.util.StringUtil;
-import com.liferay.portal.kernel.util.UnicodeProperties;
 import com.liferay.portal.kernel.workflow.WorkflowConstants;
 import com.liferay.portal.test.rule.Inject;
 import com.liferay.portal.test.rule.LiferayIntegrationTestRule;
@@ -74,9 +65,7 @@ import com.liferay.portal.test.rule.PermissionCheckerMethodTestRule;
 import jakarta.portlet.PortletPreferences;
 
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 import org.junit.Assert;
 import org.junit.Before;
@@ -101,6 +90,7 @@ public class DepotEntryJournalArticleStagingTest {
 	@Before
 	public void setUp() throws Exception {
 		_liveDepotEntry = _addDepotEntry();
+		_liveGroup = GroupTestUtil.addGroup();
 	}
 
 	@Test
@@ -108,10 +98,11 @@ public class DepotEntryJournalArticleStagingTest {
 	public void testRemoteStagedDepotEntryJournalArticleUpdatingFriendlyURL()
 		throws Exception {
 
-		_withRemoteStagingEnabled(
-			() -> _testStagedDepotEntryJournalArticleUpdatingFriendlyURL(
-				_liveDepotEntry.getGroup(),
-				_remoteStagingDepotEntry.getGroup()));
+		DepotTestUtil.withRemoteStagingEnabled(
+			_liveDepotEntry, _liveGroup,
+			(stagingDepotEntry, stagingGroup) ->
+				_testStagedDepotEntryJournalArticleUpdatingFriendlyURL(
+					_liveDepotEntry.getGroup(), stagingDepotEntry.getGroup()));
 	}
 
 	@Test
@@ -119,35 +110,35 @@ public class DepotEntryJournalArticleStagingTest {
 	public void testRemoteStagedGroupAssetPublisherWithDepotEntryJournalArticles()
 		throws Exception {
 
-		_withRemoteStagingEnabled(
-			() -> {
+		DepotTestUtil.withRemoteStagingEnabled(
+			_liveDepotEntry, _liveGroup,
+			(stagingDepotEntry, stagingGroup) -> {
 				Group liveDepotEntryGroup = _liveDepotEntry.getGroup();
 
-				Group remoteStagingDepotEntryGroup =
-					_remoteStagingDepotEntry.getGroup();
+				Group stagingDepotEntryGroup = stagingDepotEntry.getGroup();
 
 				JournalFolder journalFolder = JournalTestUtil.addFolder(
-					remoteStagingDepotEntryGroup.getGroupId(),
+					stagingDepotEntryGroup.getGroupId(),
 					RandomTestUtil.randomString());
 
 				JournalTestUtil.addArticle(
-					remoteStagingDepotEntryGroup.getGroupId(),
+					stagingDepotEntryGroup.getGroupId(),
 					journalFolder.getFolderId());
 
 				ServiceContext serviceContext =
 					ServiceContextTestUtil.getServiceContext(
-						remoteStagingDepotEntryGroup.getGroupId());
+						stagingDepotEntryGroup.getGroupId());
 
 				AssetVocabulary assetVocabulary =
 					_assetVocabularyLocalService.addVocabulary(
 						TestPropsValues.getUserId(),
-						remoteStagingDepotEntryGroup.getGroupId(),
+						stagingDepotEntryGroup.getGroupId(),
 						RandomTestUtil.randomString(), serviceContext);
 
 				AssetCategory assetCategory =
 					_assetCategoryLocalService.addCategory(
 						TestPropsValues.getUserId(),
-						remoteStagingDepotEntryGroup.getGroupId(),
+						stagingDepotEntryGroup.getGroupId(),
 						RandomTestUtil.randomString(),
 						assetVocabulary.getVocabularyId(), serviceContext);
 
@@ -155,12 +146,12 @@ public class DepotEntryJournalArticleStagingTest {
 					new long[] {assetCategory.getCategoryId()});
 
 				JournalArticle journalArticle = JournalTestUtil.addArticle(
-					remoteStagingDepotEntryGroup.getGroupId(),
+					stagingDepotEntryGroup.getGroupId(),
 					JournalFolderConstants.DEFAULT_PARENT_FOLDER_ID,
 					serviceContext);
 
-				_publishLayouts(
-					remoteStagingDepotEntryGroup, liveDepotEntryGroup);
+				DepotStagingTestUtil.publishLayouts(
+					stagingDepotEntryGroup, liveDepotEntryGroup);
 
 				String[] assetEntryXmls = {
 					_getAssetEntryXml(
@@ -171,7 +162,7 @@ public class DepotEntryJournalArticleStagingTest {
 				};
 
 				Layout layout = LayoutTestUtil.addTypePortletLayout(
-					_remoteStagingGroup);
+					stagingGroup);
 
 				String portletId = LayoutTestUtil.addPortletToLayout(
 					layout, AssetPublisherPortletKeys.ASSET_PUBLISHER,
@@ -183,13 +174,13 @@ public class DepotEntryJournalArticleStagingTest {
 							AssetPublisherHelper.SCOPE_ID_GROUP_PREFIX +
 								GroupConstants.DEFAULT,
 							AssetPublisherHelper.SCOPE_ID_GROUP_PREFIX +
-								remoteStagingDepotEntryGroup.getGroupId()
+								stagingDepotEntryGroup.getGroupId()
 						}
 					).put(
 						"selectionStyle", new String[] {"manual"}
 					).build());
 
-				_publishLayouts(_remoteStagingGroup, _liveGroup);
+				DepotStagingTestUtil.publishLayouts(stagingGroup, _liveGroup);
 
 				JournalFolder liveJournalFolder =
 					_journalFolderLocalService.
@@ -266,10 +257,12 @@ public class DepotEntryJournalArticleStagingTest {
 	public void testRemoteStagedGroupJournalArticleWithDepotEntryDDMStructure()
 		throws Exception {
 
-		_withRemoteStagingEnabled(
-			() -> _testStagedGroupJournalArticleWithDepotEntryDDMStructure(
-				_liveDepotEntry.getGroup(), _liveGroup,
-				_remoteStagingDepotEntry.getGroup(), _remoteStagingGroup));
+		DepotTestUtil.withRemoteStagingEnabled(
+			_liveDepotEntry, _liveGroup,
+			(stagingDepotEntry, stagingGroup) ->
+				_testStagedGroupJournalArticleWithDepotEntryDDMStructure(
+					_liveDepotEntry.getGroup(), _liveGroup,
+					stagingDepotEntry.getGroup(), stagingGroup));
 	}
 
 	@Test
@@ -277,20 +270,20 @@ public class DepotEntryJournalArticleStagingTest {
 	public void testRemoteStagedGroupJournalArticleWithDepotEntryFileEntry()
 		throws Exception {
 
-		_withRemoteStagingEnabled(
-			() -> {
+		DepotTestUtil.withRemoteStagingEnabled(
+			_liveDepotEntry, _liveGroup,
+			(stagingDepotEntry, stagingGroup) -> {
 				Group liveDepotEntryGroup = _liveDepotEntry.getGroup();
 
-				Group remoteStagingDepotEntryGroup =
-					_remoteStagingDepotEntry.getGroup();
+				Group stagingDepotEntryGroup = stagingDepotEntry.getGroup();
 
 				ServiceContext serviceContext =
 					ServiceContextTestUtil.getServiceContext(
-						remoteStagingDepotEntryGroup.getGroupId());
+						stagingDepotEntryGroup.getGroupId());
 
 				FileEntry fileEntry = _dlAppLocalService.addFileEntry(
 					null, TestPropsValues.getUserId(),
-					remoteStagingDepotEntryGroup.getGroupId(),
+					stagingDepotEntryGroup.getGroupId(),
 					DLFolderConstants.DEFAULT_PARENT_FOLDER_ID,
 					StringUtil.randomString(), ContentTypes.TEXT_PLAIN,
 					StringUtil.randomString(), StringPool.BLANK,
@@ -298,8 +291,8 @@ public class DepotEntryJournalArticleStagingTest {
 					RandomTestUtil.randomBytes(), null, null, null,
 					serviceContext);
 
-				_publishLayouts(
-					remoteStagingDepotEntryGroup, liveDepotEntryGroup);
+				DepotStagingTestUtil.publishLayouts(
+					stagingDepotEntryGroup, liveDepotEntryGroup);
 
 				FriendlyURLEntry friendlyURLEntry =
 					_friendlyURLEntryLocalService.getMainFriendlyURLEntry(
@@ -309,15 +302,15 @@ public class DepotEntryJournalArticleStagingTest {
 				String urlTitle = friendlyURLEntry.getUrlTitle();
 
 				String stagingFileEntryURL = _getFileEntryURL(
-					remoteStagingDepotEntryGroup, urlTitle);
+					stagingDepotEntryGroup, urlTitle);
 
 				JournalArticle journalArticle = JournalTestUtil.addArticle(
-					_remoteStagingGroup.getGroupId(),
+					stagingGroup.getGroupId(),
 					JournalFolderConstants.DEFAULT_PARENT_FOLDER_ID,
 					RandomTestUtil.randomString(),
 					"<img src=\"" + stagingFileEntryURL + "\" />");
 
-				_publishLayouts(_remoteStagingGroup, _liveGroup);
+				DepotStagingTestUtil.publishLayouts(stagingGroup, _liveGroup);
 
 				String liveContent = StringUtil.replace(
 					journalArticle.getContent(), stagingFileEntryURL,
@@ -343,9 +336,9 @@ public class DepotEntryJournalArticleStagingTest {
 					DLVersionNumberIncrease.MINOR, RandomTestUtil.randomBytes(),
 					null, null, null, serviceContext);
 
-				_publishLayouts(
-					remoteStagingDepotEntryGroup, liveDepotEntryGroup);
-				_publishLayouts(_remoteStagingGroup, _liveGroup);
+				DepotStagingTestUtil.publishLayouts(
+					stagingDepotEntryGroup, liveDepotEntryGroup);
+				DepotStagingTestUtil.publishLayouts(stagingGroup, _liveGroup);
 
 				liveJournalArticle =
 					_journalArticleLocalService.fetchLatestArticle(
@@ -389,8 +382,6 @@ public class DepotEntryJournalArticleStagingTest {
 	public void testStagedGroupJournalArticleWithDepotEntryDDMStructure()
 		throws Exception {
 
-		_liveGroup = GroupTestUtil.addGroup();
-
 		DepotTestUtil.withLocalStagingEnabled(
 			_liveDepotEntry,
 			stagingDepotEntry -> DepotTestUtil.withLocalStagingEnabled(
@@ -413,44 +404,6 @@ public class DepotEntryJournalArticleStagingTest {
 			).build(),
 			Collections.emptyMap(), DepotConstants.TYPE_ASSET_LIBRARY,
 			ServiceContextTestUtil.getServiceContext());
-	}
-
-	private void _disableRemoteStaging(Group stagingGroup) throws Exception {
-		ServiceContext serviceContext =
-			ServiceContextTestUtil.getServiceContext(stagingGroup.getGroupId());
-
-		serviceContext.setAttribute("forceDisable", Boolean.TRUE);
-
-		_stagingLocalService.disableStaging(null, stagingGroup, serviceContext);
-	}
-
-	private void _enableRemoteStaging(Group liveGroup, Group stagingGroup)
-		throws Exception {
-
-		ServiceContext serviceContext =
-			ServiceContextTestUtil.getServiceContext(stagingGroup.getGroupId());
-
-		serviceContext.setAddGroupPermissions(true);
-		serviceContext.setAddGuestPermissions(true);
-
-		UserTestUtil.setUser(TestPropsValues.getUser());
-
-		_stagingLocalService.enableRemoteStaging(
-			TestPropsValues.getUserId(), stagingGroup, false, false,
-			"localhost", _portal.getPortalServerPort(false),
-			_portal.getPathContext(), false, liveGroup.getGroupId(),
-			serviceContext);
-
-		liveGroup = _groupLocalService.getGroup(liveGroup.getGroupId());
-
-		UnicodeProperties typeSettingsUnicodeProperties =
-			liveGroup.getTypeSettingsProperties();
-
-		typeSettingsUnicodeProperties.setProperty(
-			"stagedRemotely", Boolean.TRUE.toString());
-
-		_groupLocalService.updateGroup(
-			liveGroup.getGroupId(), typeSettingsUnicodeProperties.toString());
 	}
 
 	private String _getAssetEntryXml(String className, String classUuid) {
@@ -478,34 +431,6 @@ public class DepotEntryJournalArticleStagingTest {
 		return liveJournalArticle.getUrlTitle(LocaleUtil.getDefault());
 	}
 
-	private void _publishLayouts(Group stagingGroup, Group liveGroup)
-		throws Exception {
-
-		stagingGroup = _groupLocalService.getGroup(stagingGroup.getGroupId());
-
-		if (!stagingGroup.isStagedRemotely()) {
-			DepotStagingTestUtil.publishLayouts(stagingGroup, liveGroup);
-
-			return;
-		}
-
-		Map<Long, Boolean> layoutIdMap = new HashMap<>();
-
-		for (Layout layout :
-				_layoutLocalService.getLayouts(
-					stagingGroup.getGroupId(), false)) {
-
-			layoutIdMap.put(layout.getPlid(), Boolean.TRUE);
-		}
-
-		StagingUtil.copyRemoteLayouts(
-			stagingGroup.getGroupId(), false, layoutIdMap,
-			ExportImportConfigurationParameterMapFactoryUtil.
-				buildFullPublishParameterMap(),
-			"localhost", _portal.getPortalServerPort(false),
-			_portal.getPathContext(), false, liveGroup.getGroupId(), false);
-	}
-
 	private void _testStagedDepotEntryJournalArticleUpdatingFriendlyURL(
 			Group liveGroup, Group stagingGroup)
 		throws Exception {
@@ -514,7 +439,7 @@ public class DepotEntryJournalArticleStagingTest {
 			stagingGroup.getGroupId(), RandomTestUtil.randomString(),
 			RandomTestUtil.randomString());
 
-		_publishLayouts(stagingGroup, liveGroup);
+		DepotStagingTestUtil.publishLayouts(stagingGroup, liveGroup);
 
 		Assert.assertEquals(
 			journalArticle.getUrlTitle(LocaleUtil.getDefault()),
@@ -537,7 +462,7 @@ public class DepotEntryJournalArticleStagingTest {
 			ServiceContextTestUtil.getServiceContext(
 				journalArticle.getGroupId()));
 
-		_publishLayouts(stagingGroup, liveGroup);
+		DepotStagingTestUtil.publishLayouts(stagingGroup, liveGroup);
 
 		Assert.assertEquals(
 			urlTitle, _getLiveURLTitle(journalArticle, liveGroup));
@@ -556,7 +481,8 @@ public class DepotEntryJournalArticleStagingTest {
 			stagingDepotEntryGroup.getGroupId(), ddmStructure.getStructureId(),
 			_portal.getClassNameId(JournalArticle.class));
 
-		_publishLayouts(stagingDepotEntryGroup, liveDepotEntryGroup);
+		DepotStagingTestUtil.publishLayouts(
+			stagingDepotEntryGroup, liveDepotEntryGroup);
 
 		JournalArticle journalArticle = _journalArticleLocalService.addArticle(
 			null, TestPropsValues.getUserId(), stagingGroup.getGroupId(), 0,
@@ -568,7 +494,7 @@ public class DepotEntryJournalArticleStagingTest {
 			ServiceContextTestUtil.getServiceContext(
 				stagingGroup.getGroupId()));
 
-		_publishLayouts(stagingGroup, liveGroup);
+		DepotStagingTestUtil.publishLayouts(stagingGroup, liveGroup);
 
 		JournalArticle liveJournalArticle =
 			_journalArticleLocalService.fetchLatestArticle(
@@ -587,7 +513,7 @@ public class DepotEntryJournalArticleStagingTest {
 		journalArticle = JournalTestUtil.updateArticle(
 			journalArticle, RandomTestUtil.randomString());
 
-		_publishLayouts(stagingGroup, liveGroup);
+		DepotStagingTestUtil.publishLayouts(stagingGroup, liveGroup);
 
 		liveJournalArticle = _journalArticleLocalService.fetchLatestArticle(
 			liveGroup.getGroupId(), journalArticle.getArticleId(),
@@ -601,54 +527,12 @@ public class DepotEntryJournalArticleStagingTest {
 			ServiceContextTestUtil.getServiceContext(
 				stagingGroup.getGroupId()));
 
-		_publishLayouts(stagingGroup, liveGroup);
+		DepotStagingTestUtil.publishLayouts(stagingGroup, liveGroup);
 
 		Assert.assertNull(
 			_journalArticleLocalService.fetchLatestArticle(
 				liveGroup.getGroupId(), journalArticle.getArticleId(),
 				WorkflowConstants.STATUS_ANY));
-	}
-
-	private void _withRemoteStagingEnabled(
-			UnsafeRunnable<Exception> unsafeRunnable)
-		throws Exception {
-
-		try (SafeCloseable safeCloseable1 =
-				PropsValuesTestUtil.swapWithSafeCloseable(
-					"TUNNELING_SERVLET_SHARED_SECRET",
-					"F0E1D2C3B4A5968778695A4B3C2D1E0F");
-			SafeCloseable safeCloseable2 =
-				PropsValuesTestUtil.swapWithSafeCloseable(
-					"TUNNELING_SERVLET_SHARED_SECRET_HEX", true)) {
-
-			_liveGroup = GroupTestUtil.addGroup();
-			_remoteStagingDepotEntry = _addDepotEntry();
-			_remoteStagingGroup = GroupTestUtil.addGroup();
-
-			_depotEntryGroupRelLocalService.addDepotEntryGroupRel(
-				true, _liveDepotEntry.getDepotEntryId(),
-				_liveGroup.getGroupId(), true);
-			_depotEntryGroupRelLocalService.addDepotEntryGroupRel(
-				true, _remoteStagingDepotEntry.getDepotEntryId(),
-				_remoteStagingGroup.getGroupId(), true);
-
-			Group remoteStagingDepotEntryGroup =
-				_remoteStagingDepotEntry.getGroup();
-
-			_enableRemoteStaging(
-				_liveDepotEntry.getGroup(), remoteStagingDepotEntryGroup);
-
-			_enableRemoteStaging(_liveGroup, _remoteStagingGroup);
-
-			try {
-				unsafeRunnable.run();
-			}
-			finally {
-				_disableRemoteStaging(remoteStagingDepotEntryGroup);
-
-				_disableRemoteStaging(_remoteStagingGroup);
-			}
-		}
 	}
 
 	@Inject
@@ -673,9 +557,6 @@ public class DepotEntryJournalArticleStagingTest {
 	private FriendlyURLEntryLocalService _friendlyURLEntryLocalService;
 
 	@Inject
-	private GroupLocalService _groupLocalService;
-
-	@Inject
 	private JournalArticleLocalService _journalArticleLocalService;
 
 	@Inject
@@ -698,14 +579,5 @@ public class DepotEntryJournalArticleStagingTest {
 
 	@Inject
 	private PortletPreferencesLocalService _portletPreferencesLocalService;
-
-	@DeleteAfterTestRun
-	private DepotEntry _remoteStagingDepotEntry;
-
-	@DeleteAfterTestRun
-	private Group _remoteStagingGroup;
-
-	@Inject
-	private StagingLocalService _stagingLocalService;
 
 }

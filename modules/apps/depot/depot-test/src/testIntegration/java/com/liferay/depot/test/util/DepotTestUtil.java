@@ -5,11 +5,15 @@
 
 package com.liferay.depot.test.util;
 
+import com.liferay.depot.constants.DepotConstants;
 import com.liferay.depot.constants.DepotRolesConstants;
 import com.liferay.depot.model.DepotEntry;
+import com.liferay.depot.service.DepotEntryGroupRelLocalServiceUtil;
+import com.liferay.depot.service.DepotEntryLocalServiceUtil;
 import com.liferay.petra.function.UnsafeBiConsumer;
 import com.liferay.petra.function.UnsafeConsumer;
 import com.liferay.petra.function.UnsafeRunnable;
+import com.liferay.petra.lang.SafeCloseable;
 import com.liferay.portal.kernel.model.Group;
 import com.liferay.portal.kernel.model.ResourceConstants;
 import com.liferay.portal.kernel.model.Role;
@@ -18,12 +22,20 @@ import com.liferay.portal.kernel.model.role.RoleConstants;
 import com.liferay.portal.kernel.security.permission.PermissionChecker;
 import com.liferay.portal.kernel.security.permission.PermissionCheckerFactoryUtil;
 import com.liferay.portal.kernel.security.permission.PermissionThreadLocal;
+import com.liferay.portal.kernel.service.GroupLocalServiceUtil;
 import com.liferay.portal.kernel.service.RoleLocalServiceUtil;
 import com.liferay.portal.kernel.service.UserGroupRoleLocalServiceUtil;
 import com.liferay.portal.kernel.service.UserLocalServiceUtil;
+import com.liferay.portal.kernel.test.util.GroupTestUtil;
+import com.liferay.portal.kernel.test.util.RandomTestUtil;
 import com.liferay.portal.kernel.test.util.RoleTestUtil;
+import com.liferay.portal.kernel.test.util.ServiceContextTestUtil;
 import com.liferay.portal.kernel.test.util.TestPropsValues;
 import com.liferay.portal.kernel.test.util.UserTestUtil;
+import com.liferay.portal.kernel.util.HashMapBuilder;
+import com.liferay.portal.kernel.util.LocaleUtil;
+
+import java.util.Collections;
 
 /**
  * @author Alejandro Tardín
@@ -202,6 +214,65 @@ public class DepotTestUtil {
 		_withUser(unsafeBiConsumer, RoleConstants.TYPE_REGULAR);
 	}
 
+	public static void withRemoteStagingEnabled(
+			DepotEntry liveDepotEntry, Group liveGroup,
+			UnsafeBiConsumer<DepotEntry, Group, Exception> unsafeBiConsumer)
+		throws Exception {
+
+		withRemoteStagingEnabled(
+			liveDepotEntry,
+			stagingDepotEntry -> withRemoteStagingEnabled(
+				liveGroup,
+				stagingGroup -> {
+					DepotEntryGroupRelLocalServiceUtil.addDepotEntryGroupRel(
+						true, liveDepotEntry.getDepotEntryId(),
+						liveGroup.getGroupId(), true);
+					DepotEntryGroupRelLocalServiceUtil.addDepotEntryGroupRel(
+						true, stagingDepotEntry.getDepotEntryId(),
+						stagingGroup.getGroupId(), true);
+
+					unsafeBiConsumer.accept(stagingDepotEntry, stagingGroup);
+				}));
+	}
+
+	public static void withRemoteStagingEnabled(
+			DepotEntry liveDepotEntry,
+			UnsafeConsumer<DepotEntry, Exception> unsafeConsumer)
+		throws Exception {
+
+		DepotEntry stagingDepotEntry = DepotEntryLocalServiceUtil.addDepotEntry(
+			HashMapBuilder.put(
+				LocaleUtil.getDefault(), RandomTestUtil.randomString()
+			).build(),
+			Collections.emptyMap(), DepotConstants.TYPE_ASSET_LIBRARY,
+			ServiceContextTestUtil.getServiceContext());
+
+		try {
+			_withRemoteStagingEnabled(
+				liveDepotEntry.getGroup(), stagingDepotEntry.getGroup(),
+				() -> unsafeConsumer.accept(stagingDepotEntry));
+		}
+		finally {
+			DepotEntryLocalServiceUtil.deleteDepotEntry(stagingDepotEntry);
+		}
+	}
+
+	public static void withRemoteStagingEnabled(
+			Group liveGroup, UnsafeConsumer<Group, Exception> unsafeConsumer)
+		throws Exception {
+
+		Group stagingGroup = GroupTestUtil.addGroup();
+
+		try {
+			_withRemoteStagingEnabled(
+				liveGroup, stagingGroup,
+				() -> unsafeConsumer.accept(stagingGroup));
+		}
+		finally {
+			GroupLocalServiceUtil.deleteGroup(stagingGroup);
+		}
+	}
+
 	public static void withSiteMember(
 			Group group, UnsafeConsumer<User, Exception> unsafeConsumer)
 		throws Exception {
@@ -307,6 +378,26 @@ public class DepotTestUtil {
 		}
 
 		_withGroupUser(groupId, roleName, unsafeConsumer);
+	}
+
+	private static void _withRemoteStagingEnabled(
+			Group liveGroup, Group stagingGroup,
+			UnsafeRunnable<Exception> unsafeRunnable)
+		throws Exception {
+
+		try (SafeCloseable safeCloseable =
+				DepotStagingTestUtil.
+					swapTunnelingServletSharedSecretWithSafeCloseable()) {
+
+			DepotStagingTestUtil.enableRemoteStaging(liveGroup, stagingGroup);
+
+			try {
+				unsafeRunnable.run();
+			}
+			finally {
+				DepotStagingTestUtil.disableRemoteStaging(stagingGroup);
+			}
+		}
 	}
 
 	private static void _withUser(

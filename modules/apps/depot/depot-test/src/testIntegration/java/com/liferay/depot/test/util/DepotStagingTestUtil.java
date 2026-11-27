@@ -16,7 +16,9 @@ import com.liferay.petra.lang.SafeCloseable;
 import com.liferay.petra.string.StringPool;
 import com.liferay.portal.kernel.exception.PortalException;
 import com.liferay.portal.kernel.model.Group;
+import com.liferay.portal.kernel.model.Layout;
 import com.liferay.portal.kernel.service.GroupLocalServiceUtil;
+import com.liferay.portal.kernel.service.LayoutLocalServiceUtil;
 import com.liferay.portal.kernel.service.ServiceContext;
 import com.liferay.portal.kernel.service.persistence.GroupUtil;
 import com.liferay.portal.kernel.test.util.PropsValuesTestUtil;
@@ -26,6 +28,7 @@ import com.liferay.portal.kernel.test.util.UserTestUtil;
 import com.liferay.portal.kernel.util.PortalUtil;
 import com.liferay.portal.kernel.util.UnicodeProperties;
 
+import java.util.HashMap;
 import java.util.Map;
 
 /**
@@ -36,23 +39,23 @@ public class DepotStagingTestUtil {
 	public static void disableRemoteStaging(DepotEntry depotEntry)
 		throws PortalException {
 
-		try (SafeCloseable safeCloseable1 =
-				PropsValuesTestUtil.swapWithSafeCloseable(
-					"TUNNELING_SERVLET_SHARED_SECRET",
-					"F0E1D2C3B4A5968778695A4B3C2D1E0F");
-			SafeCloseable safeCloseable2 =
-				PropsValuesTestUtil.swapWithSafeCloseable(
-					"TUNNELING_SERVLET_SHARED_SECRET_HEX", true)) {
+		try (SafeCloseable safeCloseable =
+				swapTunnelingServletSharedSecretWithSafeCloseable()) {
 
-			Group group = depotEntry.getGroup();
-
-			ServiceContext serviceContext =
-				ServiceContextTestUtil.getServiceContext(group.getGroupId());
-
-			serviceContext.setAttribute("forceDisable", Boolean.TRUE);
-
-			StagingLocalServiceUtil.disableStaging(null, group, serviceContext);
+			disableRemoteStaging(depotEntry.getGroup());
 		}
+	}
+
+	public static void disableRemoteStaging(Group stagingGroup)
+		throws PortalException {
+
+		ServiceContext serviceContext =
+			ServiceContextTestUtil.getServiceContext(stagingGroup.getGroupId());
+
+		serviceContext.setAttribute("forceDisable", Boolean.TRUE);
+
+		StagingLocalServiceUtil.disableStaging(
+			null, stagingGroup, serviceContext);
 	}
 
 	public static void disableStaging(DepotEntry depotEntry)
@@ -94,13 +97,8 @@ public class DepotStagingTestUtil {
 			DepotEntry remoteLiveDepotEntry, DepotEntry remoteStagingDepotEntry)
 		throws Exception {
 
-		try (SafeCloseable safeCloseable1 =
-				PropsValuesTestUtil.swapWithSafeCloseable(
-					"TUNNELING_SERVLET_SHARED_SECRET",
-					"F0E1D2C3B4A5968778695A4B3C2D1E0F");
-			SafeCloseable safeCloseable2 =
-				PropsValuesTestUtil.swapWithSafeCloseable(
-					"TUNNELING_SERVLET_SHARED_SECRET_HEX", true)) {
+		try (SafeCloseable safeCloseable =
+				swapTunnelingServletSharedSecretWithSafeCloseable()) {
 
 			ServiceContext serviceContext =
 				ServiceContextTestUtil.getServiceContext();
@@ -147,6 +145,35 @@ public class DepotStagingTestUtil {
 		}
 	}
 
+	public static void enableRemoteStaging(Group liveGroup, Group stagingGroup)
+		throws Exception {
+
+		ServiceContext serviceContext =
+			ServiceContextTestUtil.getServiceContext(stagingGroup.getGroupId());
+
+		serviceContext.setAddGroupPermissions(true);
+		serviceContext.setAddGuestPermissions(true);
+
+		UserTestUtil.setUser(TestPropsValues.getUser());
+
+		StagingLocalServiceUtil.enableRemoteStaging(
+			TestPropsValues.getUserId(), stagingGroup, false, false,
+			"localhost", PortalUtil.getPortalServerPort(false),
+			PortalUtil.getPathContext(), false, liveGroup.getGroupId(),
+			serviceContext);
+
+		liveGroup = GroupLocalServiceUtil.getGroup(liveGroup.getGroupId());
+
+		UnicodeProperties typeSettingsUnicodeProperties =
+			liveGroup.getTypeSettingsProperties();
+
+		typeSettingsUnicodeProperties.setProperty(
+			"stagedRemotely", Boolean.TRUE.toString());
+
+		GroupLocalServiceUtil.updateGroup(
+			liveGroup.getGroupId(), typeSettingsUnicodeProperties.toString());
+	}
+
 	public static void publishLayouts(Group stagingGroup, Group liveGroup)
 		throws PortalException {
 
@@ -154,9 +181,47 @@ public class DepotStagingTestUtil {
 			ExportImportConfigurationParameterMapFactoryUtil.
 				buildFullPublishParameterMap();
 
-		StagingUtil.publishLayouts(
-			TestPropsValues.getUserId(), stagingGroup.getGroupId(),
-			liveGroup.getGroupId(), false, parameters);
+		stagingGroup = GroupLocalServiceUtil.getGroup(
+			stagingGroup.getGroupId());
+
+		if (!stagingGroup.isStagedRemotely()) {
+			StagingUtil.publishLayouts(
+				TestPropsValues.getUserId(), stagingGroup.getGroupId(),
+				liveGroup.getGroupId(), false, parameters);
+
+			return;
+		}
+
+		Map<Long, Boolean> layoutIdMap = new HashMap<>();
+
+		for (Layout layout :
+				LayoutLocalServiceUtil.getLayouts(
+					stagingGroup.getGroupId(), false)) {
+
+			layoutIdMap.put(layout.getPlid(), Boolean.TRUE);
+		}
+
+		StagingUtil.copyRemoteLayouts(
+			stagingGroup.getGroupId(), false, layoutIdMap, parameters,
+			"localhost", PortalUtil.getPortalServerPort(false),
+			PortalUtil.getPathContext(), false, liveGroup.getGroupId(), false);
+	}
+
+	public static SafeCloseable
+		swapTunnelingServletSharedSecretWithSafeCloseable() {
+
+		SafeCloseable safeCloseable1 =
+			PropsValuesTestUtil.swapWithSafeCloseable(
+				"TUNNELING_SERVLET_SHARED_SECRET",
+				"F0E1D2C3B4A5968778695A4B3C2D1E0F");
+		SafeCloseable safeCloseable2 =
+			PropsValuesTestUtil.swapWithSafeCloseable(
+				"TUNNELING_SERVLET_SHARED_SECRET_HEX", true);
+
+		return () -> {
+			safeCloseable2.close();
+			safeCloseable1.close();
+		};
 	}
 
 	private static void _setStagingAttribute(
