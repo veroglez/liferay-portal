@@ -13,9 +13,11 @@ import com.liferay.asset.publisher.constants.AssetPublisherPortletKeys;
 import com.liferay.asset.publisher.util.AssetPublisherHelper;
 import com.liferay.depot.constants.DepotConstants;
 import com.liferay.depot.model.DepotEntry;
+import com.liferay.depot.service.DepotEntryGroupRelLocalService;
 import com.liferay.depot.service.DepotEntryLocalService;
 import com.liferay.depot.test.util.DepotStagingTestUtil;
 import com.liferay.depot.test.util.DepotTestUtil;
+import com.liferay.document.library.constants.DLPortletKeys;
 import com.liferay.document.library.kernel.model.DLFileEntry;
 import com.liferay.document.library.kernel.model.DLFileEntryType;
 import com.liferay.document.library.kernel.model.DLFolder;
@@ -320,6 +322,118 @@ public class DepotEntryFileEntryStagingTest {
 			});
 	}
 
+	@Test
+	@TestInfo("LPD-XXX")
+	public void testRemoteStagedGroupDLPortletWithDepotEntryFolder()
+		throws Exception {
+
+		DepotTestUtil.withRemoteStagingEnabled(
+			_liveDepotEntry, _liveGroup,
+			(stagingDepotEntry, stagingGroup) -> {
+				Group liveDepotEntryGroup = _liveDepotEntry.getGroup();
+
+				Group stagingDepotEntryGroup = stagingDepotEntry.getGroup();
+
+				Folder folder = _addFolder(stagingDepotEntryGroup.getGroupId());
+
+				FileEntry fileEntry = _addFileEntry(
+					stagingDepotEntryGroup.getGroupId(), folder.getFolderId());
+
+				DepotStagingTestUtil.publishLayouts(
+					stagingDepotEntryGroup, liveDepotEntryGroup);
+
+				Layout layout = LayoutTestUtil.addTypePortletLayout(
+					stagingGroup);
+
+				String portletId = LayoutTestUtil.addPortletToLayout(
+					layout, DLPortletKeys.DOCUMENT_LIBRARY,
+					HashMapBuilder.put(
+						"rootFolderExternalReferenceCode",
+						new String[] {folder.getExternalReferenceCode()}
+					).put(
+						"selectedGroupExternalReferenceCode",
+						new String[] {
+							stagingDepotEntryGroup.getExternalReferenceCode()
+						}
+					).build());
+
+				DepotStagingTestUtil.publishLayouts(stagingGroup, _liveGroup);
+
+				_assertLiveDLPortletRootFolder(
+					folder, liveDepotEntryGroup, layout, portletId);
+
+				String title = RandomTestUtil.randomString();
+
+				_updateFileEntry(fileEntry, title, fileEntry.getTitle());
+
+				DepotStagingTestUtil.publishLayouts(
+					stagingDepotEntryGroup, liveDepotEntryGroup);
+
+				FileEntry liveFileEntry =
+					_dlAppLocalService.getFileEntryByUuidAndGroupId(
+						fileEntry.getUuid(), liveDepotEntryGroup.getGroupId());
+
+				Assert.assertEquals(title, liveFileEntry.getTitle());
+
+				_dlAppLocalService.deleteFileEntry(fileEntry.getFileEntryId());
+
+				DepotStagingTestUtil.publishLayouts(
+					stagingDepotEntryGroup, liveDepotEntryGroup);
+
+				Assert.assertNull(
+					_dlAppLocalService.fetchFileEntryByUuidAndGroupId(
+						fileEntry.getUuid(), liveDepotEntryGroup.getGroupId()));
+
+				_secondLiveDepotEntry = _addDepotEntry();
+
+				Group secondLiveDepotEntryGroup =
+					_secondLiveDepotEntry.getGroup();
+
+				DepotTestUtil.withRemoteStagingEnabled(
+					_secondLiveDepotEntry,
+					secondStagingDepotEntry -> {
+						_depotEntryGroupRelLocalService.addDepotEntryGroupRel(
+							true, _secondLiveDepotEntry.getDepotEntryId(),
+							_liveGroup.getGroupId(), true);
+						_depotEntryGroupRelLocalService.addDepotEntryGroupRel(
+							true, secondStagingDepotEntry.getDepotEntryId(),
+							stagingGroup.getGroupId(), true);
+
+						Group secondStagingDepotEntryGroup =
+							secondStagingDepotEntry.getGroup();
+
+						Folder secondFolder = _addFolder(
+							secondStagingDepotEntryGroup.getGroupId());
+
+						_addFileEntry(
+							secondStagingDepotEntryGroup.getGroupId(),
+							secondFolder.getFolderId());
+
+						DepotStagingTestUtil.publishLayouts(
+							secondStagingDepotEntryGroup,
+							secondLiveDepotEntryGroup);
+
+						LayoutTestUtil.updateLayoutPortletPreferences(
+							layout, portletId,
+							HashMapBuilder.put(
+								"rootFolderExternalReferenceCode",
+								secondFolder.getExternalReferenceCode()
+							).put(
+								"selectedGroupExternalReferenceCode",
+								secondStagingDepotEntryGroup.
+									getExternalReferenceCode()
+							).build());
+
+						DepotStagingTestUtil.publishLayouts(
+							stagingGroup, _liveGroup);
+
+						_assertLiveDLPortletRootFolder(
+							secondFolder, secondLiveDepotEntryGroup, layout,
+							portletId);
+					});
+			});
+	}
+
 	private DepotEntry _addDepotEntry() throws Exception {
 		return _depotEntryLocalService.addDepotEntry(
 			HashMapBuilder.put(
@@ -347,6 +461,30 @@ public class DepotEntryFileEntryStagingTest {
 			DLFolderConstants.DEFAULT_PARENT_FOLDER_ID,
 			RandomTestUtil.randomString(), StringPool.BLANK,
 			ServiceContextTestUtil.getServiceContext(groupId));
+	}
+
+	private void _assertLiveDLPortletRootFolder(
+			Folder folder, Group liveDepotEntryGroup, Layout layout,
+			String portletId)
+		throws Exception {
+
+		PortletPreferences livePortletPreferences = _getLivePortletPreferences(
+			layout, portletId);
+
+		Assert.assertEquals(
+			folder.getExternalReferenceCode(),
+			livePortletPreferences.getValue(
+				"rootFolderExternalReferenceCode", null));
+		Assert.assertEquals(
+			liveDepotEntryGroup.getExternalReferenceCode(),
+			livePortletPreferences.getValue(
+				"selectedGroupExternalReferenceCode", null));
+
+		Folder liveFolder = _dlAppLocalService.getFolderByExternalReferenceCode(
+			folder.getExternalReferenceCode(),
+			liveDepotEntryGroup.getGroupId());
+
+		Assert.assertEquals(folder.getUuid(), liveFolder.getUuid());
 	}
 
 	private void _assertLiveURLTitle(
@@ -463,6 +601,9 @@ public class DepotEntryFileEntryStagingTest {
 	private DDMBeanTranslator _ddmBeanTranslator;
 
 	@Inject
+	private DepotEntryGroupRelLocalService _depotEntryGroupRelLocalService;
+
+	@Inject
 	private DepotEntryLocalService _depotEntryLocalService;
 
 	@Inject
@@ -497,5 +638,8 @@ public class DepotEntryFileEntryStagingTest {
 
 	@Inject
 	private PortletPreferencesLocalService _portletPreferencesLocalService;
+
+	@DeleteAfterTestRun
+	private DepotEntry _secondLiveDepotEntry;
 
 }
