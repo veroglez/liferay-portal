@@ -10,6 +10,7 @@ import com.liferay.depot.constants.DepotConstants;
 import com.liferay.depot.model.DepotEntry;
 import com.liferay.depot.service.DepotEntryLocalService;
 import com.liferay.depot.test.util.DepotStagingTestUtil;
+import com.liferay.depot.test.util.DepotTestUtil;
 import com.liferay.document.library.helper.DLURLHelper;
 import com.liferay.document.library.kernel.model.DLFolderConstants;
 import com.liferay.document.library.kernel.model.DLVersionNumberIncrease;
@@ -39,6 +40,7 @@ import com.liferay.portal.test.rule.LiferayIntegrationTestRule;
 import com.liferay.portal.test.rule.PermissionCheckerMethodTestRule;
 
 import java.util.Collections;
+import java.util.List;
 
 import org.junit.After;
 import org.junit.Assert;
@@ -241,6 +243,56 @@ public class DepotEntryFileEntryFriendlyURLTest {
 				fileEntry.getFileEntryId());
 
 		Assert.assertNotNull(friendlyURLEntry);
+		Assert.assertEquals("modifiedurltitle", friendlyURLEntry.getUrlTitle());
+	}
+
+	@Test
+	@TestInfo({"LPD-XXX", "LPS-155797"})
+	public void testDisableRemoteStagingDepotEntryFileEntryFriendlyURLEntries()
+		throws Exception {
+
+		DepotTestUtil.withRemoteStagingEnabled(
+			_liveDepotEntry,
+			stagingDepotEntry -> {
+				FileEntry fileEntry = _dlAppLocalService.addFileEntry(
+					null, TestPropsValues.getUserId(),
+					stagingDepotEntry.getGroupId(),
+					DLFolderConstants.DEFAULT_PARENT_FOLDER_ID,
+					StringUtil.randomString(),
+					ContentTypes.APPLICATION_OCTET_STREAM,
+					StringUtil.randomString(), StringUtil.randomString(),
+					StringUtil.randomString(), StringUtil.randomString(),
+					new byte[0], null, null, null,
+					ServiceContextTestUtil.getServiceContext(
+						stagingDepotEntry.getGroupId()));
+
+				DLAppServiceUtil.updateFileEntry(
+					fileEntry.getFileEntryId(), StringPool.BLANK,
+					ContentTypes.APPLICATION_OCTET_STREAM, fileEntry.getTitle(),
+					"modifiedurltitle", StringPool.BLANK, StringPool.BLANK,
+					DLVersionNumberIncrease.MINOR, (byte[])null, null, null,
+					null,
+					ServiceContextTestUtil.getServiceContext(
+						stagingDepotEntry.getGroupId()));
+
+				DepotStagingTestUtil.publishLayouts(
+					stagingDepotEntry.getGroup(), _liveDepotEntry.getGroup());
+			});
+
+		List<FileEntry> liveFileEntries = DLAppServiceUtil.getFileEntries(
+			_liveDepotEntry.getGroupId(),
+			DLFolderConstants.DEFAULT_PARENT_FOLDER_ID);
+
+		Assert.assertEquals(
+			liveFileEntries.toString(), 1, liveFileEntries.size());
+
+		FileEntry liveFileEntry = liveFileEntries.get(0);
+
+		FriendlyURLEntry friendlyURLEntry =
+			_friendlyURLEntryLocalService.getMainFriendlyURLEntry(
+				_portal.getClassNameId(FileEntry.class),
+				liveFileEntry.getFileEntryId());
+
 		Assert.assertEquals("modifiedurltitle", friendlyURLEntry.getUrlTitle());
 	}
 
